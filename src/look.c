@@ -36,9 +36,18 @@ const char I_LOOP[] = P(LOOP), I_ONE[] = P(LOOP) P("M11.300 10.600 12.500 10v4.2
 const char I_POWER[] = P("M12 3.500v8M7.200 6.600a7.500 7.500 0 1 0 9.600 0"), I_RESTART[] = P("M19.300 13.500a7.500 7.500 0 1 1-1.900-6.300l2.100 2.100M19.700 4.600v4.800h-4.800");
 const char I_MOON[] = P("M19.800 14.300A8 8 0 0 1 9.700 4.200a8 8 0 1 0 10.100 10.100z"), I_HOUSE[] = P("M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-4v-6h-5v6h-4A1.500 1.500 0 0 1 4 19z");
 
-void icon(Ui *u, const char *paths, float x, float y, float size, int rgb) {
-    char s[1500]; snprintf(s, sizeof s, "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#%06x' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>%s</g></svg>", rgb, paths);
-    glyph(u, s, x, y, size);
+/* Drawing an outline takes a few milliseconds on the console, so each one is kept as a mask and only coloured when drawn. */
+void icon(Ui *u, const char *paths, float fx, float fy, float fsize, int rgb) {
+    static struct { const char *paths; int size; uint8_t *mask; } kept[48]; static int n; int x = (int)fx, y = (int)fy, size = (int)fsize, i = 0; fz_context *ctx = u->ctx;
+    while (i < n && (kept[i].paths != paths || kept[i].size != size)) i++;
+    if (i == n) {
+        char s[1500]; snprintf(s, sizeof s, "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke='#000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>%s</g></svg>", paths);
+        Ui t = { .ctx = ctx }; fz_try(ctx) t.pix = fz_new_pixmap(ctx, fz_device_gray(ctx), size, size, NULL, 0); fz_catch(ctx) { fz_report_error(ctx); return; }
+        fz_clear_pixmap_with_value(ctx, t.pix, 255); glyph(&t, s, 0, 0, size); uint8_t *m = malloc(size * size); for (int j = 0; j < size; j++) memcpy(m + j * size, t.pix->samples + j * t.pix->stride, size); fz_drop_pixmap(ctx, t.pix);
+        if (n == 48) { free(kept[0].mask); i = 0; } else n++;
+        kept[i].paths = paths; kept[i].size = size; kept[i].mask = m;
+    }
+    const uint8_t *m = kept[i].mask; for (int j = 0; j < size; j++) for (int k = 0; k < size; k++, m++) if (*m < 255 && x + k >= 0 && x + k < W && y + j >= 0 && y + j < H) blend(at(u, x + k, y + j), rgb >> 16, rgb >> 8 & 255, rgb & 255, 1 - *m / 255.f);
 }
 void ground(Ui *u) { fill(u, 0, 0, W, H, look->ground); }
 void title(Ui *u, const char *s, const char *right) { text(u, s, MARGIN, 22, right ? 460 : W - 2 * MARGIN, TITLE, look->ink, LEFT | BOLD); if (right) text(u, right, 504, 32, 100, LABEL, look->dim, RIGHT); }

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { S_HOME, S_SETTINGS, S_CLOCK, MAX_APPS = 64, COLS = 4, PER_PAGE = 12, LEFT_X = 56, TOP_Y = 60, STEP_X = 148, STEP_Y = 134, OWN = 56 };
@@ -69,10 +70,14 @@ static void clock_text(App *a, int hour, int min, char *b, size_t n) {
 typedef struct { float x, y; } Spot;
 static Spot target(App *a) { int n = a->sel % PER_PAGE; return (Spot){ LEFT_X + n % COLS * STEP_X, TOP_Y + n / COLS * STEP_Y }; }
 static void circle(App *a, Spot b) {
-    int g = look->ground & 255, d = (look->icon & 255) - g, in = look->ink & 255, on = look->on & 255;
-    for (int y = clamp((int)b.y, 0, H - 1); y < b.y + CIRCLE + 1 && y < H; y++) for (int x = clamp((int)b.x, 0, W - 1); x < b.x + CIRCLE + 1 && x < W; x++) {
-        float k = inside(x + .5f - b.x, y + .5f - b.y, CIRCLE, CIRCLE, CIRCLE / 2.f); if (k <= 0) continue;
-        uint8_t *p = at(U, x, y); int v = (int)(in + (on - in) * fz_clamp((float)(p[1] - g) / d, 0, 1)); blend(p, v, v, v, k);
+    int g = look->ground & 255, d = (look->icon & 255) - g, in = look->ink & 255, on = look->on & 255, x0 = (int)(b.x + .5f), y0 = (int)(b.y + .5f); uint8_t to[256];
+    for (int v = 0; v < 256; v++) to[v] = (uint8_t)(in + (on - in) * fz_clamp((float)(v - g) / d, 0, 1));
+    for (int j = 0; j < CIRCLE; j++) {
+        int i = 0; float k; while (i < CIRCLE / 2 && (k = inside(i + .5f, j + .5f, CIRCLE, CIRCLE, CIRCLE / 2.f)) < 1) {       /* the edge, on both sides */
+            if (k > 0) for (int s = 0; s < 2; s++) { uint8_t *p = at(U, x0 + (s ? CIRCLE - 1 - i : i), y0 + j); int v = to[p[1]]; blend(p, v, v, v, k); }
+            i++;
+        }
+        uint8_t *p = at(U, x0 + i, y0 + j); for (int n = CIRCLE - 2 * i; n > 0; n--, p += 3) p[0] = p[2] = p[1] = to[p[1]];
     }
 }
 static void select_tile(App *a) { Spot b = target(a); circle(a, b); if (a->tiles[a->sel].own) { Ui *u = U; round_fill(u, b.x + 6, b.y + 6, CIRCLE - 12, CIRCLE - 12, (CIRCLE - 12) / 2.f, look->ink); draw_own(a, &a->tiles[a->sel], (int)b.x, (int)b.y); } }
@@ -132,13 +137,15 @@ static void turn(App *a, int d) {
     static const int LO[] = { 1, 1, 2025, 0, 0 }; int hi[] = { month_days(a->part[1], a->part[2]), 12, 2099, 23, 59 }, f = a->field, n = hi[f] - LO[f] + 1;
     a->part[f] = (a->part[f] - LO[f] + d + n) % n + LO[f]; a->part[0] = clamp(a->part[0], 1, month_days(a->part[1], a->part[2]));
 }
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 /* The highlight glides to its new place in a few frames. */
 static void glide(App *a, Spot from) {
     Spot to = target(a); draw_home_frame(a);
-    for (int i = 1; i <= 6; i++) {
-        float k = i / 6.f; k = 1 - (1 - k) * (1 - k) * (1 - k); fz_copy_pixmap_rect(a->ui.ctx, a->ui.pix, a->still, fz_make_irect(0, 0, W, H), NULL);
-        if (i < 6) circle(a, (Spot){ from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k }); else select_tile(a);
-        a->host.present(a->ui.pix->samples, a->ui.pix->stride); if (i < 6) usleep(6000);
+    for (double t0 = seconds(), k = .25; ; ) {             /* as many pictures as fit into 60 ms */
+        int last = k >= 1; float e = last ? 1 : 1 - (1 - k) * (1 - k) * (1 - k); fz_copy_pixmap_rect(a->ui.ctx, a->ui.pix, a->still, fz_make_irect(0, 0, W, H), NULL);
+        if (last) select_tile(a); else circle(a, (Spot){ from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e });
+        a->host.present(a->ui.pix->samples, a->ui.pix->stride); if (last) break;
+        usleep(4000); k = (seconds() - t0) / .05; if (k > .9) k = 1;
     }
 }
 static int key_home(App *a, unsigned k, int *stay) {   /* 1 when the screen is already up to date */
