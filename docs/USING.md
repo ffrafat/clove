@@ -14,7 +14,7 @@ This works in Home, Books, Music and Clove. In games and the GarlicOS menu, the 
 |---|---|
 | D-pad, A, B | Move, open, back |
 | L1 / R1 | Previous / next page of icons |
-| SELECT | Next theme: Dark, Black, Light |
+| SELECT | The other theme: Ink (black) or Paper (white). All apps follow |
 | START or MENU, held while the console starts | Skip Clove and open GarlicOS |
 
 **Consoles** opens the GarlicOS menu with your games. Its fourth button, **Home**, leads back. RetroArch has its own icon on the home screen.
@@ -33,7 +33,7 @@ Copy EPUB files without DRM into `Books`.
 | Y | Contents | |
 | X | Pick a link or footnote, A to follow, B to return | |
 | START | Contents, size, margins, spacing, font, theme, brightness | |
-| SELECT | Next theme: Light, Sepia, Dark, Black | Same |
+| SELECT | Next page theme: Light, Sepia, Dark, Black | Ink or Paper |
 | B | Back to the library | Leave |
 
 More fonts: put `.ttf` or `.otf` files in `Roms/APPS/reader/fonts`.

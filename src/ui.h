@@ -20,7 +20,7 @@ void blend(uint8_t *d, int r, int g, int b, float k);
 int dither(float v, int x, int y, int bits);
 uint8_t *at(Ui *u, int x, int y);
 enum { CW = 82, CH = 116 };                          /* cover size */
-void draw_cover(Ui *u, const uint8_t *px, int x, int y, int color, float dim);
+void draw_cover(Ui *u, const uint8_t *px, int x, int y);
 void ui_free(Ui *u);                                 /* the context itself is the caller's */
 void write_file(const char *dir, const char *name, const char *data);   /* replaces the file in one step */
 int move_file(const char *from, const char *to);

@@ -11,8 +11,8 @@ A home screen, an EPUB reader and a music player that go **on top of GarlicOS** 
 
 ## What you get
 
-- **Home**: a grid of app icons, with clock, battery, brightness and three themes. Every script in `Roms/APPS` gets an icon.
-- **Books**: EPUB reader with proper Bengali text, covers, contents, footnotes, four themes and saved positions.
+- **Home**: a grid of app icons, with clock, battery, brightness and two themes, black and white. Every script in `Roms/APPS` gets an icon.
+- **Books**: EPUB reader with proper Bengali text, covers, contents, footnotes, four page themes and saved positions.
 - **Music**: MP3, FLAC and Ogg with albums, artists, covers, gapless play, shuffle, repeat and resume. It plays on with the screen off.
 - **New charging pictures** (optional): a flat battery while the console charges switched off.
 - **Power menu**: hold the power button to turn off, restart or switch the screen off.

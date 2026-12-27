@@ -24,7 +24,8 @@ How screens look and behave is in [DESIGN.md](../DESIGN.md). Read it before chan
 | `src/app.h` | The interface every app implements: keys, idle work, saving |
 | `src/programs.c` | Picks the app: `clove home`, `reader`, `music` or `setup` |
 | `src/main_rg35xx.c`, `src/main_preview.c` | The console and the test front end |
-| `src/ui.c` | Themes, drawing, text, small saved files |
+| `src/look.c` | The design language in code: colours, icons, rows, titles |
+| `src/ui.c` | Drawing, text, page themes, small saved files |
 | `src/home.c`, `src/reader.c`, `src/music.c`, `src/setup.c` | The four apps |
 | `src/install.c` | The installer's work |
 | `src/power.c` | The power menu, which lies over any app |

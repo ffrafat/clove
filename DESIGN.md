@@ -56,7 +56,7 @@ Plus Jakarta Sans, and Anek Bangla for Bengali. Medium and Bold only. Sizes in p
 ## Shapes
 
 - **Circle** for icons and the play button, 84 across.
-- **Pill** for a selected row, fully round ends.
+- **Pill** for a selected row, fully round ends. A larger selected block, such as the book being read, has corners of 28.
 - **Square corners** for covers and pictures. They are shown as they are.
 - **Line** 3 high for progress and between groups, in `line`.
 
@@ -66,8 +66,8 @@ Plus Jakarta Sans, and Anek Bangla for Bengali. Medium and Bold only. Sizes in p
 - No fills, except dots smaller than 2 units.
 - One idea per icon: an open book, a gamepad, a note. No letters.
 - Every icon on Home has its name below it. Without colours, the name is what tells apps apart.
-- Icons are SVG text in `src/`, drawn in the colour they are given.
-- **Other people's apps:** `icon.png` is shown inside the circle in its own colours. An app without one gets its first letter in the outline style.
+- Icons are SVG text in `src/look.c`, drawn in the colour they are given.
+- **Other people's apps:** `icon.png` is shown at 56 pixels in its own colours, inside the circle when selected. An app without one gets its first letter.
 
 ## Selection
 
@@ -92,7 +92,7 @@ The same button does the same kind of thing everywhere:
 | L1 / R1 | Previous / next: page, tab or song |
 | L2 / R2 | A bigger step: chapter |
 | START | The app's main control: the menu in Books, play and pause in Music |
-| SELECT | Next theme |
+| SELECT | The other theme. On a book page: the next page theme |
 | MENU | Save and go Home |
 | X, Y | Extra actions of that app. Never the only way to do something |
 | Volume | Volume |
@@ -123,11 +123,11 @@ Only the selection moves. Screens change at once: no fades, slides or bouncing. 
 
 ## While charging, switched off
 
-The same battery shape as in the status bar, large, on black: outline and fill in white, with a lightning bolt. Low battery: the fill in `alert`.
+A large standing battery on black: outline and fill in white, with a lightning bolt that turns black where the fill reaches it. Low battery: the fill in `alert`. `tools/charging.py` draws it.
 
 ## Checklist for a new app
 
-- [ ] Uses only the colours, sizes and shapes above, taken from `src/ui.c`, with no values of its own
+- [ ] Uses only the colours, sizes and shapes above, taken from `src/look.c`, with no values of its own
 - [ ] Looks right in Ink and Paper
 - [ ] One selected item on every screen, and B always leads back
 - [ ] Buttons match the table

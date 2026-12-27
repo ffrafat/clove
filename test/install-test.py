@@ -22,7 +22,7 @@ class Card:
     def runs(s):   # the console can start: GarlicOS's own start file, or ours with everything it needs
         t = s.start(); return b'CFW/clove/home.sh' not in t or (s.sd / 'CFW/clove/clove').read_bytes() == (ROOT / 'build/clove').read_bytes() and (s.sd / 'CFW/clove/home.sh').exists()
     def end(s): shutil.rmtree(s.dir)
-OURS, RAM = '6fc67680b4313945892d0aa6f671992b', '9ab21d30851813aab3a13225ea76d6f5'
+OURS, OLDER, RAM = '603d7573f88470b82a1935fc35423ba5', '6fc67680b4313945892d0aa6f671992b', '9ab21d30851813aab3a13225ea76d6f5'
 def check_installed(c, pictures):
     assert (c.sd / 'CFW/clove/clove').read_bytes() == (ROOT / 'build/clove').read_bytes(); assert not (c.sd / 'Roms/APPS/clove').exists()
     for n in ('Reader', 'Music', 'RetroArch', 'Clove'): assert (c.sd / f'Roms/APPS/{n}.sh').exists(), n
@@ -34,29 +34,29 @@ def check_removed(c):
     extra = {k for k in now if k not in c.before and not k.startswith('CFW/garlic-backup/')}; assert extra <= {'CFW/start.garlic'}, extra
     m = tree(c.misc); assert all(m[k] == v for k, v in c.misc_before.items()) and set(m) - set(c.misc_before) <= {'ramdisk.old'}
 def plain():
-    c = Card(); c.run('!aw!'); check_installed(c, False); assert tree(c.misc) == c.misc_before; assert 'step' in c.run('aw'); check_installed(c, False); c.run('dd!a!aw!'); check_removed(c); return c
+    c = Card(); c.run('!aw!'); check_installed(c, False); assert tree(c.misc) == c.misc_before; assert 'step' in c.run('aw'); check_installed(c, False); c.run('dd!a!daw!'); check_removed(c); return c
 def pictures():
-    c = Card(); c.run('da!ua!aw!'); check_installed(c, True)
+    c = Card(); c.run('da!ua!daw!'); check_installed(c, True)
     r = subprocess.run([sys.executable, ROOT / 'test/check-ramdisk.py', c.misc / 'ramdisk.old', c.misc / 'ramdisk.img', c.dir], capture_output=True, text=True); assert r.returncode == 0, r.stderr
-    c.run('dauaw'); check_installed(c, False); c.run('dauaaw'); check_installed(c, True); c.run('ddaaw'); check_removed(c); return c
+    c.run('dauaw'); check_installed(c, False); c.run('dauadaw'); check_installed(c, True); c.run('ddadaw'); check_removed(c); return c
 def refuses(change, words):
     def f():
         c = Card(); change(c); a, b = tree(c.sd), tree(c.misc); out = c.run('aw!'); assert words in out, out[-500:]; assert tree(c.sd) == a and tree(c.misc) == b; return c
     return f
 def interrupted():   # stopped after every step, then finished; the same for removing
     for k in range(1, 7):
-        c = Card(); c.run('dauaa' + str(k) + 'i'); assert c.runs(), k
+        c = Card(); c.run('dauada' + str(k) + 'i'); assert c.runs(), k
         if not (c.sd / 'Roms/APPS/Clove.sh').exists(): c.unpack()
-        c.run('aw' if md5((c.misc / 'ramdisk.img').read_bytes()) == OURS else 'dauaaw'); check_installed(c, True)
-        if k < 5: c.run('ddaa' + str(k) + 'i'); assert c.runs(), -k
+        c.run('aw' if md5((c.misc / 'ramdisk.img').read_bytes()) == OURS else 'dauadaw'); check_installed(c, True)
+        if k < 5: c.run('ddada' + str(k) + 'i'); assert c.runs(), -k
         if k < 4: c.unpack(); c.run('aw'); assert c.runs()
         c.end()
     return Card(unpack=False)
 def cannot_write():
     c = Card(); d = c.sd / 'CFW/lang'; os.chmod(d, 0o555); out = c.run('aw!'); os.chmod(d, 0o755); assert 'Could not write' in out and c.runs(); return c
 def early():
-    c = Card(EARLY); pic = md5((c.misc / 'ramdisk.img').read_bytes()) == OURS; st = {k: v for k, v in c.before.items() if '/state/' in k}; c.run('aw!'); check_installed(c, pic); now = tree(c.sd)
-    assert all(now.get(k) == v for k, v in st.items()) and not (c.sd / 'CFW/home').exists() and not (c.sd / 'Roms/APPS/reader/reader').exists(); c.run('ddaaw')
+    c = Card(EARLY); pic = md5((c.misc / 'ramdisk.img').read_bytes()) == OLDER; st = {k: v for k, v in c.before.items() if '/state/' in k}; c.run('adaw!' if pic else 'aw!'); check_installed(c, pic); now = tree(c.sd)
+    assert all(now.get(k) == v for k, v in st.items()) and not (c.sd / 'CFW/home').exists() and not (c.sd / 'Roms/APPS/reader/reader').exists(); c.run('ddadaw')
     g = tree(GARLIC / 'roms'); now = tree(c.sd); assert all(now[k] == g[k] for k in ('CFW/start', 'CFW/lang/English.json', 'CFW/skin/settings.json', 'CFW/skin/ic-retroarch-n.png', 'CFW/skin/ic-retroarch-f.png')); return c
 def w(p, b): return lambda c: ((c.sd / p).parent.mkdir(parents=True, exist_ok=True), (c.sd / p).write_bytes(b))
 T = {'install, repeat, remove': plain, 'with charging pictures, off, on, remove': pictures, 'interrupted after every step': interrupted, 'card refuses a write': cannot_write,

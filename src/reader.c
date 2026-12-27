@@ -1,6 +1,6 @@
 /* Minimal EPUB reader. MuPDF does the layout; this file is the interface. */
 #include "app.h"
-#include "ui.h"
+#include "look.h"
 #include <mupdf/fitz.h>
 #include <ctype.h>
 #include <dirent.h>
@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { FOOT = 10, CACHE = 4, MAX_BOOKS = 500, MAX_FONTS = 16, HISTORY = 32, ROWS = 6, TOC_ROWS = 10 };
+enum { FOOT = 10, CACHE = 4, MAX_BOOKS = 500, MAX_FONTS = 16, HISTORY = 32, ROWS = 6, TOC_ROWS = 7, MENU_ROWS = 7 };
 enum { S_LIBRARY, S_READ, S_MENU, S_TOC, S_LINKS, S_MESSAGE };
 enum { M_CONTENTS, M_SIZE, M_MARGIN, M_SPACING, M_FONT, M_THEME, M_LIGHT, M_LIBRARY, M_COUNT };
 
@@ -46,7 +46,7 @@ struct App {
 
 /* ---------- helpers ---------- */
 static char *dup_clean(const char *s) { char *d = strdup(s ? s : ""); for (char *p = d; *p; p++) if ((unsigned char)*p < 32) *p = ' '; return d; }
-static const Theme *theme(App *a) { return &THEMES[a->s.theme]; }
+static const Theme *theme(App *a) { /* of the pages; everything around them has the look of the other apps */ return &THEMES[a->s.theme]; }
 
 static void present(App *a) { a->host.present(a->ui.pix->samples, a->ui.pix->stride); }
 
@@ -315,72 +315,68 @@ static const char *font_name(App *a, char *b, size_t n) {
 static void draw_page(App *a) {
     const Theme *t = theme(a); fz_pixmap *p = render(a, a->loc);
     if (p) memcpy(a->ui.pix->samples, p->samples, (size_t)H * p->stride);
-    else { fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, "This page can't be shown.", 40, 220, W - 80, 20, t->dim, CENTER); }
+    else { fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, "This page can't be shown", 40, 220, W - 80, ROW, t->dim, CENTER); }
     fill(&a->ui, 0, H - 2, W, 2, t->panel); fill(&a->ui, 0, H - 2, permille(a) * W / 1000, 2, t->accent);
 }
 static void draw_library(App *a) {
-    const Theme *t = theme(a); char b[64]; fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, "Books", 36, 22, 300, 30, t->ink, LEFT | BOLD);
-    if (!a->nbooks) { text(&a->ui, "No books yet", 40, 200, W - 80, 24, t->ink, CENTER); text(&a->ui, "Copy EPUB files into the Books folder on the SD card.", 40, 240, W - 80, 17, t->dim, CENTER); return; }
-    snprintf(b, sizeof b, "%d", a->nbooks); text(&a->ui, b, W - 236, 32, 200, 17, t->dim, RIGHT);
-    int card = a->books[0].order > 0, rows = ROWS;   /* the book being read gets a card with its cover */
+    char b[64]; ground(&a->ui); if (!a->nbooks) { empty(&a->ui, I_BOOK, "No books yet", "Copy EPUB files into the Books folder on the card."); return; }
+    title_battery(&a->ui, "Books", a->host.battery());
+    int card = a->books[0].order > 0, rows = ROWS;   /* the book being read is shown large, with its cover */
     if (a->sel < a->top) a->top = a->sel;
     if (card && a->top == 0) rows = ROWS - 1;
     if (a->sel >= a->top + rows) { rows = ROWS; a->top = a->sel - ROWS + 1; if (a->top == 0) a->top = 1; }
     if (a->top == 1 && card && a->sel < ROWS - 1) { a->top = 0; rows = ROWS - 1; }
     for (int i = 0; i < rows && a->top + i < a->nbooks; i++) {
-        Book *k = &a->books[a->top + i]; int on = a->top + i == a->sel, y = 82 + i * 64; float done = clamp(k->permille, 0, 1000) / 1000.f; b[0] = 0;
+        Book *k = &a->books[a->top + i]; int on = a->top + i == a->sel, y = 80 + i * 62; float done = clamp(k->permille, 0, 1000) / 1000.f; b[0] = 0;
         if (k->order) { if (k->permille >= 1000) snprintf(b, sizeof b, "Finished"); else snprintf(b, sizeof b, "%d%%", k->permille / 10); }
         if (card && a->top == 0) {
             if (i == 0) {
                 if (a->cover_of != k) { char p[1100]; snprintf(p, sizeof p, "%s/%s.cover", a->host.state, k->key); FILE *f = fopen(p, "rb"); a->cover_of = k; a->has_cover = f && fread(a->cover, 1, sizeof a->cover, f) == sizeof a->cover; if (f) fclose(f); }
-                round_fill(&a->ui, 20, 74, W - 40, 132, 16, t->panel); if (on) { round_fill(&a->ui, 20, 74, W - 40, 132, 16, t->accent); round_fill(&a->ui, 23, 77, W - 46, 126, 13, t->panel); }
-                draw_cover(&a->ui, a->has_cover ? a->cover : NULL, 31, 82, t->accent, a->s.theme == 3 ? .8f : 1);
-                text(&a->ui, "CONTINUE READING", 133, 86, 300, 12, t->accent, LEFT | BOLD); text(&a->ui, k->title, 133, 106, 460, 24, t->ink, LEFT | BOLD); text(&a->ui, k->author, 133, 142, 460, 15, t->dim, LEFT);
-                round_fill(&a->ui, 133, 180, 390, 6, 3, t->bg); if (done > 0) round_fill(&a->ui, 133, 180, fz_max(390 * done, 6), 6, 3, t->accent);
-                text(&a->ui, b, 526, 171, 70, 15, t->dim, RIGHT); continue;
+                int ink = on ? look->on : look->ink, dim = on ? look->on : look->dim; if (on) pill(&a->ui, 74, 140);
+                draw_cover(&a->ui, a->has_cover ? a->cover : NULL, MARGIN, 86); if (!a->has_cover) icon(&a->ui, I_BOOK, MARGIN + (CW - GLYPH) / 2, 86 + (CH - GLYPH) / 2, GLYPH, look->icon);
+                text(&a->ui, "Continue reading", 142, 84, 340, LABEL, dim, LEFT); text(&a->ui, b, 484, 84, 108, LABEL, dim, RIGHT); text(&a->ui, k->title, 142, 108, 450, TITLE, ink, LEFT | BOLD); text(&a->ui, k->author, 142, 150, 450, LABEL, dim, LEFT);
+                fill(&a->ui, 142, 190, 450, 3, on ? look->dim : look->line); fill(&a->ui, 142, 190, (int)(450 * done), 3, ink); continue;
             }
-            y = 216 + (i - 1) * 64;
+            y = 222 + (i - 1) * 62;
         }
-        if (on) round_fill(&a->ui, 20, y, W - 40, 60, 10, t->panel);
-        int one = !*k->author; text(&a->ui, k->title, 36, y + (one ? 16 : 7), W - 160, 20, t->ink, LEFT); if (!one) text(&a->ui, k->author, 36, y + 35, W - 160, 14, t->dim, LEFT);
-        if (b[0]) text(&a->ui, b, W - 126, y + 19, 90, 15, t->dim, RIGHT);
+        row(&a->ui, y, ROW_2, on, NULL, k->title, k->author, b);
     }
+    scroll_mark(&a->ui, 80, 366, a->top, rows, a->nbooks);
 }
 static int toc_here(App *a) { int n = 0; for (int i = 0; i < a->ntoc; i++) if (a->toc[i].chapter >= 0 && a->toc[i].chapter <= a->loc.chapter) n = i; return n; }
 static void draw_toc(App *a) {
-    const Theme *t = theme(a); fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, "Contents", 36, 22, 400, 30, t->ink, LEFT);
-    if (!a->ntoc) { text(&a->ui, "This book has no table of contents.", 40, 220, W - 80, 20, t->dim, CENTER); return; }
+    ground(&a->ui); title_battery(&a->ui, "Contents", a->host.battery());
+    if (!a->ntoc) { text(&a->ui, "This book has no table of contents", MARGIN, 84, W - 2 * MARGIN, ROW, look->dim, LEFT); return; }
     int top = clamp(a->tocsel - TOC_ROWS / 2, 0, a->ntoc > TOC_ROWS ? a->ntoc - TOC_ROWS : 0), here = toc_here(a);
     for (int i = 0; i < TOC_ROWS && top + i < a->ntoc; i++) {
-        Toc *c = &a->toc[top + i]; int y = 80 + i * 38, in = clamp(c->depth, 0, 4) * 22; if (top + i == a->tocsel) round_fill(&a->ui, 20, y, W - 40, 36, 8, t->panel);
-        text(&a->ui, c->title, 36 + in, y + 5, W - 72 - in, 18, top + i == here ? t->accent : t->ink, LEFT);
+        Toc *c = &a->toc[top + i]; int y = 80 + i * 54, in = clamp(c->depth, 0, 4) * 24, on = top + i == a->tocsel, color = on ? look->on : look->ink; if (on) pill(&a->ui, y, ROW_1);
+        if (top + i == here) { icon(&a->ui, I_BOOK, MARGIN + in - 2, y + 16, 22, color); in += 28; }
+        text(&a->ui, c->title, MARGIN + in, y + 12, W - 2 * MARGIN - in, ROW, color, LEFT);
     }
+    scroll_mark(&a->ui, 80, TOC_ROWS * 54, top, TOC_ROWS, a->ntoc);
 }
 static void draw_menu(App *a) {
-    static const char *L[] = { "Contents", "Text size", "Margins", "Line spacing", "Font", "Theme", "Brightness", "Back to books" };
-    const Theme *t = theme(a); char b[300], f[256]; draw_page(a);
-    for (int y = 0; y < H; y++) { uint8_t *p = a->ui.pix->samples + y * a->ui.pix->stride; for (int i = 0; i < W * 3; i++) p[i] = p[i] * (a->s.theme >= 2 ? 2 : 3) / 5; }
-    if (!t->bg) round_fill(&a->ui, 88, 24, 464, 432, 18, 0x2A2A2C);   /* edge, or the menu vanishes on black */
-    round_fill(&a->ui, 90, 26, 460, 428, 16, t->bg); int total, p = position(a, &total);
-    text(&a->ui, a->book->title, 116, 42, 408, 19, t->ink, LEFT);
+    static const char *L[] = { "Contents", "Text size", "Margins", "Line spacing", "Font", "Page theme", "Brightness", "Back to books" };
+    char b[300], f[256]; int total, p = position(a, &total); ground(&a->ui); title_battery(&a->ui, a->book->title, a->host.battery());
     if (total) snprintf(b, sizeof b, "Page %d of %d", p, total); else snprintf(b, sizeof b, "Page %d of %d in this chapter", a->loc.page + 1, chapter_pages(a, a->loc.chapter));
-    text(&a->ui, b, 116, 70, 300, 14, t->dim, LEFT);
-    int bat = a->host.battery(); if (bat >= 0) { snprintf(b, sizeof b, "Battery %d%%", bat); text(&a->ui, b, 384, 70, 140, 14, t->dim, RIGHT); }
-    for (int i = 0; i < M_COUNT; i++) {
-        int y = 102 + i * 42; if (i == a->menu) round_fill(&a->ui, 104, y, 432, 38, 9, t->panel); text(&a->ui, L[i], 120, y + 6, 200, 18, t->ink, LEFT); b[0] = 0;
+    text(&a->ui, b, MARGIN, 62, W - 2 * MARGIN, LABEL, look->dim, LEFT); int top = clamp(a->menu - MENU_ROWS + 1, 0, M_COUNT - MENU_ROWS);
+    for (int i = top; i < top + MENU_ROWS; i++) {
+        int y = 98 + (i - top) * 51, on = i == a->menu; b[0] = 0;
         if (i == M_SIZE) snprintf(b, sizeof b, "%d", a->s.size);
         if (i == M_MARGIN) snprintf(b, sizeof b, "%s", MARGINS[a->s.margin]);
         if (i == M_SPACING) snprintf(b, sizeof b, "%s", SPACINGS[a->s.spacing]);
         if (i == M_FONT) snprintf(b, sizeof b, "%s", font_name(a, f, sizeof f));
-        if (i == M_THEME) snprintf(b, sizeof b, "%s", t->name);
+        if (i == M_THEME) snprintf(b, sizeof b, "%s", theme(a)->name);
         if (i == M_LIGHT) snprintf(b, sizeof b, "%d", a->s.light);
-        if (b[0]) text(&a->ui, b, 320, y + 6, 200, 18, i == a->menu ? t->accent : t->dim, RIGHT);
+        row(&a->ui, y, ROW_1, on, NULL, L[i], NULL, b);
+        if (i == M_THEME) { round_fill(&a->ui, 492, y + 7, 36, 36, 18, 0x909090); round_fill(&a->ui, 493.5f, y + 8.5f, 33, 33, 16.5f, theme(a)->bg); text(&a->ui, "A", 492, y + 14, 36, LABEL, theme(a)->ink, CENTER | BOLD); }   /* a sample */
     }
+    scroll_mark(&a->ui, 98, MENU_ROWS * 51, top, MENU_ROWS, M_COUNT);
 }
 static void draw(App *a) {
     const Theme *t = theme(a);
     if (a->screen == S_LIBRARY) draw_library(a);
-    else if (a->screen == S_MESSAGE) { fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, a->message, 30, 222, W - 60, 19, t->dim, CENTER); }
+    else if (a->screen == S_MESSAGE) { ground(&a->ui); text(&a->ui, a->message, MARGIN, 220, W - 2 * MARGIN, ROW, look->ink, CENTER); }
     else if (a->screen == S_TOC) draw_toc(a);
     else if (a->screen == S_MENU) draw_menu(a);
     else {
@@ -422,7 +418,7 @@ static void go(App *a, const char *uri) {
 }
 static void next_link(App *a, int d) { int s = a->link; do a->link = (a->link + d + a->nlinks) % a->nlinks; while (a->link != s && !strcmp(a->links[a->link].uri, a->links[s].uri)); }
 static void leave_menu(App *a, int screen) {
-    if (a->layout != layout_id(a)) { fill(&a->ui, 0, 0, W, H, theme(a)->bg); text(&a->ui, "Updating the page\xE2\x80\xA6", 30, 222, W - 60, 19, theme(a)->dim, CENTER); present(a); }
+    if (a->layout != layout_id(a)) { fill(&a->ui, 0, 0, W, H, theme(a)->bg); text(&a->ui, "Updating the page\xE2\x80\xA6", 30, 220, W - 60, ROW, theme(a)->dim, CENTER); present(a); }
     relayout(a); save_settings(a); a->screen = screen;
 }
 static void menu_change(App *a, int d) {
@@ -436,7 +432,8 @@ static void menu_change(App *a, int d) {
 }
 int app_key(App *a, unsigned k) {
     if (k == K_MENU) { app_save(a); return 0; }
-    if (k == K_SELECT && a->screen != S_MESSAGE) { a->s.theme = (a->s.theme + 1) % NTHEMES; drop_cache(a); save_settings(a); draw(a); return 1; }
+    if (k == K_SELECT && a->screen != S_READ && a->screen != S_LINKS) { look_next(); draw(a); return 1; }
+    if (k == K_SELECT) { a->s.theme = (a->s.theme + 1) % NTHEMES; drop_cache(a); save_settings(a); draw(a); return 1; }
     switch (a->screen) {
     case S_MESSAGE: a->screen = a->after_message; break;
     case S_LIBRARY:
@@ -503,7 +500,7 @@ void app_save(App *a) {
     Book *b = a->book; b->chapter = a->loc.chapter; b->page = a->loc.page; b->pages = chapter_pages(a, a->loc.chapter); b->permille = permille(a); b->layout = a->layout; save_book(a, b);
 }
 App *app_new(const Host *host) {
-    App *a = calloc(1, sizeof *a); a->host = *host; a->pipe = -1; font_app = a; mkdir(host->state, 0755); mkdir(host->books, 0755);
+    App *a = calloc(1, sizeof *a); a->host = *host; a->pipe = -1; font_app = a; mkdir(host->state, 0755); look_open(host->state); mkdir(host->books, 0755);
     a->ui.ctx = new_context(40 << 20); if (!a->ui.ctx) { free(a); return NULL; }
     fz_try(a->ui.ctx) a->ui.pix = fz_new_pixmap(a->ui.ctx, fz_device_rgb(a->ui.ctx), W, H, NULL, 0);
     fz_catch(a->ui.ctx) { fz_drop_context(a->ui.ctx); free(a); return NULL; }

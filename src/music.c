@@ -1,7 +1,7 @@
 /* Music player: albums, artists, songs and a playing screen. Implements the same interface as the reader and the home screen.
    Folders: Host.books is the music folder. The theme is the home screen's, read from $HOME_STATE. Playback itself is in engine.c. */
 #include "app.h"
-#include "ui.h"
+#include "look.h"
 #include "decode.h"
 #include "engine.h"
 #include <dirent.h>
@@ -14,22 +14,20 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { ALBUMS, ARTISTS, SONGS, TABS, ROWS = 6, ROW = 58, LIST_Y = 66, ART = 236, MAX_SONGS = 8000 };
+enum { ALBUMS, ARTISTS, SONGS, TABS, ROWS = 6, LIST_Y = 76, ART = 236, MAX_SONGS = 8000 };
 typedef struct { char *path, *title, *artist, *album, *by; int disc, track, secs, known; long size, mtime; } Song;     /* by: who the album is filed under */
 typedef struct { int first, n; } Group;
 struct App {
-    Host host; Ui ui; int theme;
+    Host host; Ui ui;
     Song *songs; int nsongs, scanned, dirty;               /* in artist, album, track order once all are known */
     Group *groups[2]; int ngroups[2]; int *az;             /* albums and artists; all songs by title */
     int tab, open, sel[TABS], in, playing;                 /* open: group being looked into, or -1; in: row in it; playing: the big screen */
     int *queue, nqueue, shuffle, repeat, volume; double volume_shown;
-    int art_for; fz_pixmap *art; int tint, art_due;
+    int art_for; fz_pixmap *art; int art_due;
     long drawn; char *resume; double resume_at; char note[80]; double note_until;
 };
 #define U (&a->ui)
-static const Theme LOOKS[] = { { "Dark", 0x101216, 0xF3F4F6, 0x9AA0AB, 0x23262E, 0x74B4FF }, { "Black", 0x000000, 0xC9CBD0, 0x7D828C, 0x1A1C21, 0x5C93D6 }, { "Light", 0xF7F8FA, 0x16181D, 0x6E7480, 0xE6E8EE, 0x2F78E0 } };   /* as in home.c */
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-static const Theme *theme(App *a) { return &LOOKS[a->theme]; }
 
 /* ---------- library ---------- */
 static int cmp_song(const void *x, const void *y) {
@@ -104,7 +102,7 @@ static void toggle_shuffle(App *a) {
     if (a->shuffle) at = mix(a, cur); else { qsort(a->queue, a->nqueue, sizeof(int), cmp_int); while (a->queue[at] != cur) at++; }
     char **p = paths(a); engine_requeue(p, a->nqueue, at); free(p);
 }
-static void set_volume(App *a, int v) { a->volume = clamp(v, 0, VOLUME_MAX); engine_volume(a->volume); a->volume_shown = now() + 1.6; }
+static void set_volume(App *a, int v) { a->volume = clamp(v, 0, VOLUME_MAX); engine_volume(a->volume); a->volume_shown = now() + 1.5; }
 static void save_state(App *a) {
     char b[1400]; Song *s = ready(a) ? current(a) : NULL; EngineState e = engine_state();
     snprintf(b, sizeof b, "volume=%d\nshuffle=%d\nrepeat=%d\ntab=%d\nsong=%s\nat=%d\n", a->volume, a->shuffle, a->repeat, a->tab, s ? s->path : a->resume ? a->resume : "", s ? (int)e.pos : (int)a->resume_at); write_file(a->host.state, "player.txt", b);
@@ -115,7 +113,7 @@ static void restore(App *a) {             /* the last song, paused, with its alb
 
 /* ---------- cover: inside the file, or cover/folder/front.jpg or .png next to it ---------- */
 static void load_art(App *a, Song *s) {
-    fz_context *ctx = a->ui.ctx; fz_drop_pixmap(ctx, a->art); a->art = NULL; a->tint = 0; int n = 0; uint8_t *raw = picture_read(s->path, &n);
+    fz_context *ctx = a->ui.ctx; fz_drop_pixmap(ctx, a->art); a->art = NULL; int n = 0; uint8_t *raw = picture_read(s->path, &n);
     if (!raw) {
         char dir[1024]; snprintf(dir, sizeof dir, "%s", s->path); *strrchr(dir, '/') = 0; DIR *d = opendir(dir); struct dirent *e; char best[1300] = "";
         while (d && (e = readdir(d))) if (has_ext(e->d_name, ".jpg") || has_ext(e->d_name, ".jpeg") || has_ext(e->d_name, ".png")) { int good = !strncasecmp(e->d_name, "cover", 5) || !strncasecmp(e->d_name, "folder", 6) || !strncasecmp(e->d_name, "front", 5) || !strncasecmp(e->d_name, "album", 5); if (good) snprintf(best, sizeof best, "%s/%s", dir, e->d_name); }
@@ -129,9 +127,8 @@ static void load_art(App *a, Song *s) {
         fz_matrix m = fz_scale(ART, ART); int w, h; p = fz_get_pixmap_from_image(ctx, im, NULL, &m, &w, &h); if (p->alpha || p->n != 3) { q = fz_convert_pixmap(ctx, p, fz_device_rgb(ctx), NULL, NULL, fz_default_color_params, 0); fz_drop_pixmap(ctx, p); p = q; q = NULL; }
         int W0 = p->w, H0 = p->h; float k = fz_max((float)ART / W0, (float)ART / H0); q = fz_scale_pixmap(ctx, p, 0, 0, ceilf(W0 * k), ceilf(H0 * k), NULL);      /* fill the square, trim the longer side */
         if (q && q->n == 3 && q->w >= ART && q->h >= ART) {
-            a->art = fz_new_pixmap(ctx, fz_device_rgb(ctx), ART, ART, NULL, 0); int ox = (q->w - ART) / 2, oy = (q->h - ART) / 2; long sum[3] = { 0 };
-            for (int y = 0; y < ART; y++) { const uint8_t *s0 = q->samples + (y + oy) * q->stride + ox * 3; memcpy(a->art->samples + y * a->art->stride, s0, ART * 3); for (int x = 0; x < ART * 3; x++) sum[x % 3] += s0[x]; }
-            for (int c = 0; c < 3; c++) a->tint = a->tint << 8 | (int)(sum[c] / (ART * ART));
+            a->art = fz_new_pixmap(ctx, fz_device_rgb(ctx), ART, ART, NULL, 0); int ox = (q->w - ART) / 2, oy = (q->h - ART) / 2;
+            for (int y = 0; y < ART; y++) memcpy(a->art->samples + y * a->art->stride, q->samples + (y + oy) * q->stride + ox * 3, ART * 3);
         }
     }
     fz_always(ctx) { fz_drop_pixmap(ctx, p); fz_drop_pixmap(ctx, q); fz_drop_image(ctx, im); fz_drop_buffer(ctx, b); }
@@ -140,67 +137,58 @@ static void load_art(App *a, Song *s) {
 }
 
 /* ---------- drawing ---------- */
-#define P24 "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='%s' stroke='%s'><g stroke='none'>%s</g><g fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>%s</g></svg>"
-static const char *const NOTE[] = { "<path d='M9 4.200 20 2v13.500h-1.900V6.600L10.900 8v10H9z'/><ellipse cx='7.600' cy='18.200' rx='3.300' ry='2.700'/><ellipse cx='16.700' cy='15.700' rx='3.300' ry='2.700'/>", "" };
-static const char *const PLAY[] = { "<path d='M7 4.500v15a1 1 0 0 0 1.500.900l12-7.500a1 1 0 0 0 0-1.800l-12-7.500A1 1 0 0 0 7 4.500z'/>", "" }, *const PAUSE[] = { "<rect x='5.500' y='4' width='4.500' height='16' rx='1.300'/><rect x='14' y='4' width='4.500' height='16' rx='1.300'/>", "" };
-static const char *const NEXT[] = { "<path d='M5 5.200v13.600a.9.9 0 0 0 1.400.800l9.600-6.800a.9.9 0 0 0 0-1.600L6.400 4.400A.9.9 0 0 0 5 5.200z'/><rect x='17' y='4.500' width='2.600' height='15' rx='1'/>", "" }, *const PREV[] = { "<path d='M19 5.200v13.600a.9.9 0 0 1-1.400.800L8 12.800a.9.9 0 0 1 0-1.600l9.600-6.800A.9.9 0 0 1 19 5.200z'/><rect x='4.400' y='4.500' width='2.600' height='15' rx='1'/>", "" };
-static const char *const MIXED[] = { "", "<path d='M3 7h3.500c5 0 6 10 11 10H21M3 17h3.500c1.700 0 2.900-1.200 3.900-2.700M13.600 9.700C14.600 8.200 15.800 7 17.500 7H21M18.500 4.500 21 7l-2.500 2.500M18.500 14.500 21 17l-2.500 2.500'/>" }, *const LOOP[] = { "", "<path d='M17 3.500 20 6.500l-3 3M4 11.500v-1a4 4 0 0 1 4-4h12M7 20.500l-3-3 3-3M20 12.500v1a4 4 0 0 1-4 4H4'/>" };
-static const char *const ONE[] = { "", "<path d='M17 3.500 20 6.500l-3 3M4 11.500v-1a4 4 0 0 1 4-4h12M7 20.500l-3-3 3-3M20 12.500v1a4 4 0 0 1-4 4H4M11.300 10.600 12.500 10v4.200'/>" };
-static void icon(App *a, const char *const *g, int x, int y, int size, int rgb) {
-    char c[10], s[1500]; snprintf(c, sizeof c, "#%06x", rgb); int n = snprintf(s, sizeof s, P24, c, c, g[0], g[1]); fz_context *ctx = a->ui.ctx; fz_buffer *b = NULL; fz_display_list *l = NULL; fz_device *dev = NULL; float w, h; fz_var(b); fz_var(l); fz_var(dev);
-    fz_try(ctx) { b = fz_new_buffer_from_copied_data(ctx, (unsigned char *)s, n + 1); b->len--; l = fz_new_display_list_from_svg(ctx, b, NULL, NULL, &w, &h); float k = size / w; dev = fz_new_draw_device(ctx, fz_make_matrix(k, 0, 0, k, x, y), a->ui.pix); fz_run_display_list(ctx, l, dev, fz_identity, fz_infinite_rect, NULL); fz_close_device(ctx, dev); }
-    fz_always(ctx) { fz_drop_device(ctx, dev); fz_drop_display_list(ctx, l); fz_drop_buffer(ctx, b); }
-    fz_catch(ctx) fz_report_error(ctx);
-}
 static void length(int s, char *b, size_t n) { if (s >= 3600) snprintf(b, n, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60); else snprintf(b, n, "%d:%02d", s / 60, s % 60); }
-static void bar(App *a, int x, int y, int w, int h, float k, int back, int front) { round_fill(U, x, y, w, h, h / 2.f, back); if (k > 0) round_fill(U, x, y, fz_max(h, w * fz_min(k, 1)), h, h / 2.f, front); }
-static void status(App *a) { const Theme *t = theme(a); char b[16]; int p = a->host.battery(); if (p >= 0) { snprintf(b, sizeof b, "%d%%", p); text(U, b, 516, 22, 92, 17, t->dim, RIGHT); } }
 static int rows(App *a) { return a->open >= 0 ? a->groups[a->tab][a->open].n : a->tab == SONGS ? a->nsongs : a->ngroups[a->tab]; }
 static int song_at(App *a, int i) { return a->open >= 0 ? a->groups[a->tab][a->open].first + i : a->az[i]; }
 static void draw_list(App *a) {
-    static const char *N[] = { "Albums", "Artists", "Songs" }; static const int X[] = { 32, 146, 262 }; const Theme *t = theme(a); int n = rows(a), sel = a->open >= 0 ? a->in : a->sel[a->tab]; char b[600], c[32]; status(a);
-    if (a->open >= 0) { Song *s = &a->songs[a->groups[a->tab][a->open].first]; text(U, a->tab == ALBUMS ? s->album : s->by, 32, 17, 470, 24, t->ink, LEFT | BOLD); }
-    else for (int i = 0; i < TABS; i++) { text(U, N[i], X[i], 19, 114, 21, i == a->tab ? t->ink : t->dim, LEFT | (i == a->tab ? BOLD : 0)); if (i == a->tab) round_fill(U, X[i], 52, 26, 4, 2, t->accent); }
+    static const char *N[] = { "Albums", "Artists", "Songs" }; static const int X[] = { 36, 170, 292 }; int n = rows(a), sel = a->open >= 0 ? a->in : a->sel[a->tab], bat = a->host.battery(); char b[600], c[32];
+    if (a->open >= 0) { Song *s = &a->songs[a->groups[a->tab][a->open].first]; title_battery(U, a->tab == ALBUMS ? s->album : s->by, bat); }
+    else { title_battery(U, "", bat); for (int i = 0; i < TABS; i++) text(U, N[i], X[i], 22, 124, TITLE, i == a->tab ? look->ink : look->dim, LEFT | BOLD); }
     int top = clamp(sel - ROWS / 2, 0, n > ROWS ? n - ROWS : 0); Song *cur = current(a);
     for (int i = top; i < n && i < top + ROWS; i++) {
-        int y = LIST_Y + (i - top) * ROW, on = i == sel, here; if (on) round_fill(U, 16, y, W - 32, ROW - 4, 12, t->panel); const char *one; *c = 0;
+        int here; const char *one; *c = 0;
         if (a->open >= 0 || a->tab == SONGS) {
-            Song *s = &a->songs[song_at(a, i)]; here = s == cur; one = s->title; if (a->open >= 0 && a->tab == ALBUMS) snprintf(b, sizeof b, "%s", s->artist); else snprintf(b, sizeof b, "%s \xC2\xB7 %s", a->tab == SONGS ? s->artist : s->album, a->tab == SONGS ? s->album : s->artist); if (a->open >= 0 && a->tab == ARTISTS) snprintf(b, sizeof b, "%s", s->album); if (s->secs) length(s->secs, c, sizeof c);
+            Song *s = &a->songs[song_at(a, i)]; here = s == cur; one = s->title; if (a->open >= 0) snprintf(b, sizeof b, "%s", a->tab == ALBUMS ? s->artist : s->album); else snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->artist, s->album); if (s->secs) length(s->secs, c, sizeof c);
         } else {
             Group *g = &a->groups[a->tab][i]; Song *s = &a->songs[g->first]; here = cur && cur >= s && cur < s + g->n; one = a->tab == ALBUMS ? s->album : s->by; int k = 1; if (a->tab == ARTISTS) for (int j = 1; j < g->n; j++) k += !!strcasecmp(s[j].album, s[j-1].album);
             if (a->tab == ALBUMS) snprintf(b, sizeof b, "%s", s->by); else snprintf(b, sizeof b, "%d album%s", k, k == 1 ? "" : "s"); snprintf(c, sizeof c, "%d song%s", g->n, g->n == 1 ? "" : "s");
         }
-        text(U, one, 32, y + 5, 468, 20, here ? t->accent : t->ink, LEFT | (on ? BOLD : 0)); text(U, b, 32, y + 31, 468, 14, t->dim, LEFT); if (*c) text(U, c, 508, y + 17, 100, 15, on ? t->ink : t->dim, RIGHT);
+        row(U, LIST_Y + (i - top) * ROW_2, ROW_2, i == sel, here ? I_NOTE : NULL, one, b, c);
     }
-    if (n > ROWS) { float h = 344.f * ROWS / n; if (h < 24) h = 24; round_fill(U, 631, LIST_Y + (344 - h) * top / (n - ROWS), 4, h, 2, t->panel); }
+    scroll_mark(U, LIST_Y, ROWS * ROW_2, top, ROWS, n);
+}
+/* The bottom line: a short message or the volume if there is one, otherwise s. */
+static void bottom(App *a, const char *s) {
+    if (a->volume_shown > now()) { text(U, "Volume", MARGIN, 433, 80, LABEL, look->ink, LEFT); progress(U, 124, 444, 240, (float)a->volume / VOLUME_MAX); } else if (a->note_until > now()) text(U, a->note, MARGIN, 433, W - 2 * MARGIN, LABEL, look->ink, LEFT); else if (s) hint(U, s);
 }
 static void draw_mini(App *a) {           /* what is playing, under the lists */
-    const Theme *t = theme(a); Song *s = current(a); EngineState e = engine_state(); if (!s) { text(U, "A plays \xC2\xB7 X mixes everything \xC2\xB7 L and R switch", 32, 440, 576, 15, t->dim, CENTER); return; }
-    fill(U, 0, 420, W, 60, t->panel); fill(U, 0, 420, e.len > 0 ? (int)(W * e.pos / e.len) : 0, 3, t->accent); char b[600]; snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->title, s->artist); icon(a, e.playing ? PAUSE : PLAY, 30, 439, 24, t->ink); text(U, b, 70, 437, 440, 18, t->ink, LEFT); text(U, "Y opens", 516, 440, 92, 14, t->dim, RIGHT);
+    Song *s = current(a); EngineState e = engine_state(); if (!s) { bottom(a, "A plays \xC2\xB7 X mixes everything \xC2\xB7 L and R switch"); return; }
+    progress(U, MARGIN, 418, W - 2 * MARGIN, e.len > 0 ? (float)(e.pos / e.len) : 0); if (a->volume_shown > now() || a->note_until > now()) { bottom(a, NULL); return; }
+    char b[600]; snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->title, s->artist); icon(U, e.playing ? I_PAUSE : I_PLAY, MARGIN - 4, 432, 24, look->ink); text(U, b, MARGIN + 28, 433, 440, LABEL, look->ink, LEFT); text(U, "Y opens", 504, 433, 100, LABEL, look->dim, RIGHT);
 }
 static void draw_playing(App *a) {
-    const Theme *t = theme(a); Song *s = current(a); EngineState e = engine_state(); char b[600]; if (!s) return;
-    int c[3] = { a->tint >> 16, a->tint >> 8 & 255, a->tint & 255 }; int g[3] = { t->bg >> 16, t->bg >> 8 & 255, t->bg & 255 };
-    if (a->art) for (int y = 0; y < 330; y++) { float k = .42f * (1 - y / 330.f); int v[3]; for (int i = 0; i < 3; i++) v[i] = (int)((g[i] + (c[i] - g[i]) * k) * 16); for (int x = 0; x < W; x++) { uint8_t *d = at(U, x, y); d[0] = dither(v[0] / 16.f, x, y, 5); d[1] = dither(v[1] / 16.f, x, y, 6); d[2] = dither(v[2] / 16.f, x, y, 5); } }     /* a glow in the cover's colour */
-    status(a); int X = (W - ART) / 2, Y = 36; snprintf(b, sizeof b, "%d of %d", e.at + 1, a->nqueue); text(U, b, 32, 22, 160, 15, t->dim, LEFT);
-    if (a->art) for (int j = 0; j < ART; j++) for (int i = 0; i < ART; i++) { float k = inside(i + .5f, j + .5f, ART, ART, 18); const uint8_t *p = a->art->samples + j * a->art->stride + i * 3; if (k > 0) blend(at(U, X + i, Y + j), dither(p[0], i, j, 5), dither(p[1], i, j, 6), dither(p[2], i, j, 5), k); }
-    else { round_fill(U, X, Y, ART, ART, 18, t->panel); icon(a, NOTE, X + 70, Y + 70, 96, t->dim); }
-    text(U, s->title, 40, 284, W - 80, 26, t->ink, CENTER | BOLD); snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->artist, s->album); text(U, b, 40, 322, W - 80, 17, t->dim, CENTER);
-    bar(a, 60, 362, W - 120, 6, e.len > 0 ? (float)(e.pos / e.len) : 0, t->panel, t->accent); length((int)e.pos, b, sizeof b); text(U, b, 60, 374, 120, 14, t->dim, LEFT); length((int)(e.len + .5), b, sizeof b); text(U, b, W - 180, 374, 120, 14, t->dim, RIGHT);
-    icon(a, MIXED, 116, 418, 26, a->shuffle ? t->accent : t->dim); icon(a, PREV, 211, 416, 30, t->ink); round_fill(U, W/2 - 28, 402, 56, 56, 28, t->ink); icon(a, e.playing ? PAUSE : PLAY, W/2 - 14, 416, 28, t->bg); icon(a, NEXT, 399, 416, 30, t->ink); icon(a, a->repeat == REPEAT_ONE ? ONE : LOOP, 498, 418, 26, a->repeat ? t->accent : t->dim);
+    Song *s = current(a); EngineState e = engine_state(); char b[600]; if (!s) return;
+    if (a->art) for (int j = 0; j < ART; j++) for (int i = 0; i < ART; i++) { const uint8_t *p = a->art->samples + j * a->art->stride + i * 3; blend(at(U, MARGIN + i, MARGIN + j), dither(p[0], i, j, 5), dither(p[1], i, j, 6), dither(p[2], i, j, 5), 1); }
+    else { fill(U, MARGIN, MARGIN, ART, ART, look->panel); icon(U, I_NOTE, MARGIN + 70, MARGIN + 70, 96, look->icon); }
+    snprintf(b, sizeof b, "%d of %d", e.at + 1, a->nqueue); text(U, b, 304, 32, 180, LABEL, look->dim, LEFT); int bat = a->host.battery(); if (bat >= 0) { snprintf(b, sizeof b, "%d%%", bat); text(U, b, 504, 32, 100, LABEL, look->dim, RIGHT); }
+    icon(U, I_PREV, 316, 208, GLYPH, look->icon); round_fill(U, 412, 188, CIRCLE, CIRCLE, CIRCLE / 2.f, look->ink); icon(U, e.playing ? I_PAUSE : I_PLAY, e.playing ? 432 : 434, 208, GLYPH, look->on); icon(U, I_NEXT, 548, 208, GLYPH, look->icon);
+    text(U, s->title, MARGIN, 280, W - 2 * MARGIN, DISPLAY, look->ink, LEFT | BOLD); snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->artist, s->album); text(U, b, MARGIN, 340, W - 2 * MARGIN, ROW, look->dim, LEFT);
+    progress(U, MARGIN, 388, W - 2 * MARGIN, e.len > 0 ? (float)(e.pos / e.len) : 0); length((int)e.pos, b, sizeof b); text(U, b, MARGIN, 398, 120, LABEL, look->dim, LEFT); length((int)(e.len + .5), b, sizeof b); text(U, b, 484, 398, 120, LABEL, look->dim, RIGHT);
+    if (a->shuffle) icon(U, I_MIX, a->repeat ? 288 : 308, 398, 24, look->ink);
+    if (a->repeat) icon(U, a->repeat == REPEAT_ONE ? I_ONE : I_LOOP, a->shuffle ? 328 : 308, 398, 24, look->ink);
+    bottom(a, "A pauses \xC2\xB7 X shuffles \xC2\xB7 Y repeats");
 }
 static void draw(App *a) {
-    const Theme *t = theme(a); char b[80]; fill(U, 0, 0, W, H, t->bg);
-    if (!a->nsongs) { icon(a, NOTE, W/2 - 40, 130, 80, t->dim); text(U, "No music yet", 40, 232, W - 80, 28, t->ink, CENTER | BOLD); text(U, "Copy MP3, FLAC or OGG files into the Music folder on the card.", 40, 280, W - 80, 17, t->dim, CENTER); }
-    else if (!ready(a)) { icon(a, NOTE, W/2 - 40, 130, 80, t->accent); text(U, "Adding your music", 40, 232, W - 80, 28, t->ink, CENTER | BOLD); snprintf(b, sizeof b, "%d of %d songs", a->scanned, a->nsongs); text(U, b, 40, 276, W - 80, 17, t->dim, CENTER); bar(a, 170, 320, 300, 6, (float)a->scanned / a->nsongs, t->panel, t->accent); }
+    char b[80]; ground(U);
+    if (!a->nsongs) empty(U, I_NOTE, "No music yet", "Copy MP3, FLAC or OGG files into the Music folder on the card.");
+    else if (!ready(a)) { title_battery(U, "Adding your music", a->host.battery()); snprintf(b, sizeof b, "%d of %d songs", a->scanned, a->nsongs); text(U, b, MARGIN, 196, W - 2 * MARGIN, ROW, look->ink, LEFT); progress(U, MARGIN, 240, W - 2 * MARGIN, (float)a->scanned / a->nsongs); }
     else if (a->playing) draw_playing(a); else { draw_list(a); draw_mini(a); }
-    if (a->volume_shown > now()) { round_fill(U, 190, 200, 260, 74, 18, t->panel); snprintf(b, sizeof b, "Volume %d", a->volume); text(U, b, 190, 212, 260, 17, t->ink, CENTER); bar(a, 214, 246, 212, 8, (float)a->volume / VOLUME_MAX, t->bg, t->accent); }
-    else if (a->note_until > now()) { round_fill(U, 150, 205, 340, 60, 18, t->panel); text(U, a->note, 160, 223, 320, 17, t->ink, CENTER); }
+    if (!a->nsongs) bottom(a, NULL);
     EngineState e = engine_state(); a->drawn = (long)e.pos * 8 + e.playing + (a->volume_shown > now()) * 2 + (a->note_until > now()) * 4 + (long)e.changes * 1000003; a->host.present(a->ui.pix->samples, a->ui.pix->stride);
 }
 
 /* ---------- buttons ---------- */
-static void say(App *a, const char *s) { snprintf(a->note, sizeof a->note, "%s", s); a->note_until = now() + 1.8; }
+static void say(App *a, const char *s) { snprintf(a->note, sizeof a->note, "%s", s); a->note_until = now() + 1.5; }
 static void play_row(App *a) {
     if (a->open >= 0) { Group *g = &a->groups[a->tab][a->open]; start(a, NULL, g->first, g->n, a->in, 0, 1); } else start(a, a->az, 0, a->nsongs, a->sel[SONGS], 0, 1);
     a->playing = 1;
@@ -231,6 +219,7 @@ static void key_playing(App *a, unsigned k) {
 }
 int app_key(App *a, unsigned k) {
     if (k == K_MENU) return 0;
+    if (k == K_SELECT) { look_next(); draw(a); return 1; }
     if (k == K_VOLUP) set_volume(a, a->volume + 1); else if (k == K_VOLDOWN) set_volume(a, a->volume - 1);
     else if (!a->nsongs || !ready(a)) { if (k == K_B) return 0; }
     else if (k == K_START) { if (a->nqueue) engine_pause(engine_state().playing); }
@@ -257,7 +246,7 @@ App *app_new(const Host *host) {
     App *a = calloc(1, sizeof *a); a->host = *host; a->open = a->art_for = -1; mkdir(host->state, 0755); a->ui.ctx = fz_new_context(NULL, NULL, 8 << 20); if (!a->ui.ctx) { free(a); return NULL; }
     fz_try(a->ui.ctx) { fz_register_document_handlers(a->ui.ctx); fz_install_load_system_font_funcs(a->ui.ctx, load_font, NULL, load_fallback); a->ui.pix = fz_new_pixmap(a->ui.ctx, fz_device_rgb(a->ui.ctx), W, H, NULL, 0); }
     fz_catch(a->ui.ctx) { fz_drop_context(a->ui.ctx); free(a); return NULL; }
-    const char *hs = getenv("HOME_STATE"); char *h = hs ? read_file(hs, "home.txt") : NULL, *s = read_file(host->state, "player.txt"); a->theme = clamp(num(h, "theme", 0), 0, 2); free(h);
+    look_open(getenv("HOME_STATE")); char *s = read_file(host->state, "player.txt");
     a->volume = clamp(num(s, "volume", 12), 0, VOLUME_MAX); a->shuffle = !!num(s, "shuffle", 0); a->repeat = clamp(num(s, "repeat", REPEAT_OFF), 0, 2); a->tab = clamp(num(s, "tab", ALBUMS), 0, TABS - 1); a->resume = str(s, "song"); a->resume_at = num(s, "at", 0); free(s);
     srand((unsigned)time(NULL)); engine_volume(a->volume); engine_repeat(a->repeat); engine_start();
     walk(a, host->books, 0); qsort(a->songs, a->nsongs, sizeof(Song), cmp_path); load_library(a); while (a->scanned < a->nsongs && a->songs[a->scanned].known) a->scanned++;

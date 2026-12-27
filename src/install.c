@@ -21,7 +21,8 @@
 
 #define START_ORIGINAL   "2c63197fbc8001de144e593610c19905"          /* GarlicOS 1.4.9, April 2023, both official downloads */
 #define RAMDISK_ORIGINAL "9ab21d30851813aab3a13225ea76d6f5"
-#define RAMDISK_OURS     "6fc67680b4313945892d0aa6f671992b"
+#define RAMDISK_OURS     "603d7573f88470b82a1935fc35423ba5"
+#define RAMDISK_OLDER    "6fc67680b4313945892d0aa6f671992b"      /* with the pictures of Clove 0.1 */
 static const struct { const char *name, *original, *early; } ICONS[2] = {      /* early: what our test version painted, before Clove had a name */
     { "ic-retroarch-n.png", "a01477305b022cf5d10cb2d02e921da4", "97c5f55f315dbed628028c933bb2c910" }, { "ic-retroarch-f.png", "0dc522438869508a9c7c465407f1542f", "c1503d4c44e104d98fe1941a4c2996d1" } };
 
@@ -163,7 +164,7 @@ static const char *icons(int on) {
 }
 
 /* ---------- charging pictures, on the start-up partition ---------- */
-int charging_state(void) { Data d = load(path("%s/ramdisk.img", at_.misc)); const char *s = d.p ? sum(d.p, d.n) : ""; int r = !strcmp(s, RAMDISK_ORIGINAL) ? PIC_ORIGINAL : !strcmp(s, RAMDISK_OURS) ? PIC_OURS : PIC_UNKNOWN; free(d.p); return r; }
+int charging_state(void) { Data d = load(path("%s/ramdisk.img", at_.misc)); const char *s = d.p ? sum(d.p, d.n) : ""; int r = !strcmp(s, RAMDISK_ORIGINAL) ? PIC_ORIGINAL : !strcmp(s, RAMDISK_OURS) ? PIC_OURS : !strcmp(s, RAMDISK_OLDER) ? PIC_OLDER : PIC_UNKNOWN; free(d.p); return r; }
 static int misc_writable(int on) {
 #ifdef __ANDROID__
     if (strcmp(at_.misc, "/misc")) return 1;                         /* a test folder */
@@ -189,7 +190,7 @@ static int patch_ramdisk(Data d) {
 static const char *charging(int on) {
     int now = charging_state(); if (now == PIC_UNKNOWN || now == (on ? PIC_OURS : PIC_ORIGINAL)) return NULL;
     const char *live = path("%s/ramdisk.img", at_.misc), *e = NULL; mkdir(CARD("CFW/garlic-backup/charging", at_.card), 0755); struct statvfs v;
-    if (on) e = keep(live, "charging/ramdisk.img");
+    if (on || now == PIC_OLDER) e = keep(now == PIC_OLDER ? path("%s/ramdisk.old", at_.misc) : live, "charging/ramdisk.img");      /* does nothing if there is a copy already */
     char old[1200]; snprintf(old, sizeof old, "%s/CFW/garlic-backup/charging/ramdisk.img", at_.card);
     if (!e && !is(old, RAMDISK_ORIGINAL)) e = say("The saved copy of ramdisk.img is damaged. The charging pictures were left alone.");
     if (e) return e;
@@ -200,7 +201,7 @@ static const char *charging(int on) {
     if (!e) e = put(path("%s/ramdisk.img", at_.misc), d.p, d.n);
     for (int i = 0; i < NBMPS && !e; i++) {
         const char *n = path("%s/%s", at_.misc, BMPS[i].name); char as[80]; snprintf(as, sizeof as, "charging/%s", BMPS[i].name); if (!there(n)) continue;
-        if (on) { e = keep(n, as); if (!e) e = put(n, BMPS[i].data, BMPS[i].end - BMPS[i].data); }
+        if (on) { if (now != PIC_OLDER) e = keep(n, as); if (!e) e = put(n, BMPS[i].data, BMPS[i].end - BMPS[i].data); }
         else { Data o = load(path("%s/CFW/garlic-backup/%s", at_.card, as)); if (o.p) e = put(n, o.p, o.n); free(o.p); }
     }
     free(d.p); misc_writable(0); return e;

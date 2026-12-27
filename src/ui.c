@@ -1,5 +1,5 @@
 /* Shared by all of Clove's apps: themes, drawing, text and small saved files. */
-#include "ui.h"
+#include "look.h"
 #include <mupdf/ucdn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +10,7 @@
 #endif
 #include <unistd.h>
 
+/* For book pages. The apps themselves use look.c. */
 const Theme THEMES[NTHEMES] = {
     { "Light", 0xFBFAF7, 0x1C1C1E, 0x8A8983, 0xEDEBE5, 0x9A6A3A },
     { "Sepia", 0xF3E7D0, 0x46372A, 0x9A866B, 0xE7D7BA, 0x9C5F2E },
@@ -100,14 +101,10 @@ int dither(float v, int x, int y, int bits) {
     static const int M[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } }; int step = 1 << (8 - bits); return clamp((int)(v + (M[y & 3][x & 3] / 16.f) * step), 0, 255) & ~(step - 1);
 }
 uint8_t *at(Ui *u, int x, int y) { return u->pix->samples + y * u->pix->stride + x * 3; }
-/* A book cover, or a plain one in the accent colour when px is NULL. */
-void draw_cover(Ui *u, const uint8_t *px, int x, int y, int c, float dim) {
-    for (int j = 0; j < CH; j++) for (int i = 0; i < CW; i++) {
-        float k = inside(i + .5f, j + .5f, CW, CH, 8); const uint8_t *s = px ? px + (j * CW + i) * 3 : NULL; float r = c >> 16, g = c >> 8 & 255, b = c & 255;
-        if (px) r = s[0], g = s[1], b = s[2]; else if (i < 7) r *= .8f, g *= .8f, b *= .8f;
-        if (k > 0) blend(at(u, x + i, y + j), dither(r * dim, i, j, 5), dither(g * dim, i, j, 6), dither(b * dim, i, j, 5), k);
-    }
-    if (!px) { text(u, "EPUB", x + 4, y + 46, CW - 4, 16, 0xFFFFFF, CENTER | BOLD); }
+/* A book cover, or an empty one when px is NULL. */
+void draw_cover(Ui *u, const uint8_t *px, int x, int y) {
+    if (!px) { fill(u, x, y, CW, CH, look->panel); return; }
+    for (int j = 0; j < CH; j++) for (int i = 0; i < CW; i++) { const uint8_t *s = px + (j * CW + i) * 3; blend(at(u, x + i, y + j), dither(s[0], i, j, 5), dither(s[1], i, j, 6), dither(s[2], i, j, 5), 1); }
 }
 void ui_free(Ui *u) { for (int i = 0; i < LINES; i++) { free(u->lines[i].text); fz_drop_pixmap(u->ctx, u->lines[i].mask); } fz_drop_pixmap(u->ctx, u->pix); }
 

@@ -3,7 +3,7 @@ GarlicOS shows two sets, all 120x186: the .bmp.gz files, stored upside down, pro
 ramdisk.img are the animation. A PNG must have exactly the size of the one it replaces, so that nothing else in ramdisk.img moves."""
 import gzip, math, os, struct, zlib
 W, H = 120, 186
-PANEL, GREEN, RED, WHITE = (0x23, 0x26, 0x2E), (0x55, 0xD1, 0x98), (0xD9, 0x50, 0x3F), (0xF3, 0xF4, 0xF6)     # the home screen's colours
+BLACK, WHITE, RED = (0, 0, 0), (255, 255, 255), (0xFF, 0x5A, 0x4A)     # Ink, see DESIGN.md
 BOLT = [(66, 60), (39, 103), (57, 103), (54, 137), (81, 92), (63, 92)]
 
 def rounded(x, y, x0, y0, w, h, r):                       # how much of the pixel at x, y is covered
@@ -26,11 +26,11 @@ def picture(level, colour, sign):                         # level 0..1
         for i in range(W):
             x, y, c = i + .5, j + .5, (0, 0, 0)
             def over(k, v, c): return tuple(a + (b - a) * k for a, b in zip(c, v))
-            c = over(rounded(x, y, 43, 5, 34, 9, 4.5), PANEL, c); c = over(rounded(x, y, 14, 19, 92, 162, 24), PANEL, c)
-            if level: h = 146 * level; c = over(rounded(x, y, 22, 173 - h, 76, h, 16), colour, c)
-            if sign == 'bolt': c = over(polygon(x, y, BOLT, 2.5), WHITE, c)
+            c = over(rounded(x, y, 44, 5, 32, 8, 3), WHITE, c); c = over(rounded(x, y, 14, 17, 92, 164, 22), WHITE, c); c = over(rounded(x, y, 20, 23, 80, 152, 16), BLACK, c)      # an outline
+            h = 140 * level; full = rounded(x, y, 26, 169 - h, 68, h, 10) if level else 0; c = over(full, colour, c)
+            if sign == 'bolt': k = polygon(x, y, BOLT, 2.5); c = over(k, tuple(v * (1 - full) for v in WHITE), c)       # black where the battery is full
             elif sign == '?': c = over(max(question(x, y), rounded(x, y, 55, 92, 10, 20, 5), rounded(x, y, 55, 121, 10, 10, 5)), WHITE, c)
-            else: c = over(max(rounded(x, y, 55, 64, 10, 48, 5), rounded(x, y, 55, 121, 10, 10, 5)), WHITE, c)
+            else: c = over(max(rounded(x, y, 55, 56, 10, 48, 5), rounded(x, y, 55, 113, 10, 10, 5)), WHITE, c)
             row.append(tuple(int(v + .5) for v in c))
         rows.append(row)
     return rows
@@ -52,7 +52,7 @@ def png(rows, size):                                          # 8-bit RGBA, not 
     return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 6, 0, 0, 0)) + part(b'IDAT', image) + part(b'tEXt', b'Comment\0' + b' ' * fill) + part(b'IEND', b'')
 SIZES = {'0': 26872, '1': 28276, '2': 29287, '3': 28476, '4': 25648, '5': 22866, 'charge': 26996, 'fail': 26511}      # of GarlicOS's own pictures
 if __name__ == '__main__':
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../assets/charging'); os.makedirs(out, exist_ok=True); p = {str(i): picture(i / 5, GREEN, 'bolt') for i in range(6)}
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../assets/charging'); os.makedirs(out, exist_ok=True); p = {str(i): picture(i / 5, WHITE, 'bolt') for i in range(6)}
     for i in range(6): bmp(p[str(i)], 24, f'{out}/{i}_charger_frame.bmp.gz')
-    p['charge'] = picture(.12, RED, '!'); p['fail'] = picture(0, GREEN, '?'); bmp(p['charge'], 8, f'{out}/battery_low.bmp.gz')
+    p['charge'] = picture(.12, RED, '!'); p['fail'] = picture(0, WHITE, '?'); bmp(p['charge'], 8, f'{out}/battery_low.bmp.gz')
     for k, n in SIZES.items(): open(f'{out}/battery_{k}.png', 'wb').write(png(p[k], n))
