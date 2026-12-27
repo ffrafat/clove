@@ -1,0 +1,9 @@
+#!/bin/sh
+# Usage: test/make-library.sh FOLDER   Makes a small music library of synthetic songs: covers, Bangla names, no tags, FLAC, a broken file.
+set -e; M=$1; rm -rf "$M"; mkdir -p "$M/Loose" "$M/Night Drive"; F="ffmpeg -hide_banner -loglevel error -y"; T=$(mktemp -d)
+$F -f lavfi -i "gradients=s=900x900:c0=0x1b2a6b:c1=0xe0567a:c2=0xf7b267:n=3:seed=4" -frames:v 1 $T/1.jpg; $F -f lavfi -i "mandelbrot=s=1200x1000" -frames:v 1 $T/2.png; $F -f lavfi -i "gradients=s=500x500:c0=0x0b6e4f:c1=0xd8f3dc:n=2:seed=9" -frames:v 1 "$M/Night Drive/cover.jpg"
+song() { $F -f lavfi -i "aevalsrc=0.2*sin(2*PI*$2*t)*exp(-2*mod(t\,0.5))+0.15*sin(2*PI*$2*1.5*t)*exp(-3*mod(t+0.25\,0.5))|0.2*sin(2*PI*$2*1.25*t)*exp(-2*mod(t\,0.5)):s=44100:d=$3" $T/x.wav; }
+i=0; for n in "Morning Light" "Paper Boats" "A Very Long Song Title That Does Not Fit On One Line of the Screen" "Harbour" "Slow Rain"; do i=$((i+1)); song x $((200 + i * 30)) $((20 + i * 7)); lame --quiet -V3 --tt "$n" --ta "The Lanterns" --tl "Morning Light" --tn $i/5 --ti $T/1.jpg $T/x.wav "$M/0$i $n.mp3"; done
+i=0; for n in "Neon" "Overpass" "Last Exit"; do i=$((i+1)); song x $((150 + i * 40)) 25; $F -i $T/x.wav -metadata title="$n" -metadata artist="Kilo" -metadata album="Night Drive" -metadata track=$i "$M/Night Drive/$i.flac"; done
+song x 260 30; $F -i $T/x.wav -i $T/2.png -map 0 -map 1 -c:v copy -id3v2_version 3 -metadata title="আমার সোনার গান" -metadata artist="শিল্পী" -metadata album="গানের বই" -metadata track=1 -disposition:v attached_pic "$M/bangla.mp3"
+for i in 01 02; do song x 3${i} 15; lame --quiet -b 128 $T/x.wav "$M/Loose/$i - Untagged tune $i.mp3"; done; song x 400 12; $F -i $T/x.wav -af "pan=stereo|c0=c0|c1=c0" -c:a vorbis -strict -2 -metadata title="Ogg tune" -metadata artist="Kilo" "$M/Loose/tune.ogg"; head -c 9000 /dev/urandom > "$M/Loose/broken.mp3"; rm -rf $T

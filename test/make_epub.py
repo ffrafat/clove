@@ -1,0 +1,20 @@
+"""Makes a small EPUB 3 that exercises the reader. Usage: make_epub.py OUT.epub"""
+import sys,zipfile,struct,zlib
+def png(w,h,f):
+    raw=b''.join(b'\0'+b''.join(bytes(f(x,y)) for x in range(w)) for y in range(h));c=lambda t,b:struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b))
+    return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>2I5B',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b'')
+X='<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title><link rel="stylesheet" href="s.css" type="text/css"/></head><body>%s</body></html>'
+P={'c1':'''<h1>Styles</h1><p class="j">This has <b>bold</b>, <i>italic</i>, <b><i>both</i></b>, <u>underline</u>, <s>struck</s>, <span class="sc">small caps</span>, x<sup>2</sup>, H<sub>2</sub>O and <code>code()</code>. A sentence with a note<a epub:type="noteref" href="notes.xhtml#n1">1</a> and another<a epub:type="noteref" href="notes.xhtml#n2">2</a>.</p><blockquote>A quoted passage, indented on both sides.</blockquote><ul><li>First item<ul><li>Nested item</li></ul></li><li>Second item</li></ul><ol><li>One</li><li>Two</li></ol><hr/><p class="r">Right aligned</p>''',
+'c2':'''<h1>Table and picture</h1><table><tr><th>City</th><th>Rain</th><th>Temp</th></tr><tr><td>Dhaka</td><td>2,022 mm</td><td>26 °C</td></tr><tr><td>Sylhet</td><td>4,162 mm</td><td>25 °C</td></tr></table><p class="c"><img src="p.png" alt="picture"/></p><p class="c">Figure 1</p>''',
+'c3':'''<h1>বাংলা যুক্তাক্ষর</h1><p>ক্ষ জ্ঞ ঞ্চ ঞ্জ ষ্ণ হ্ম ত্ত্ব ন্দ্র স্ত্র ক্ষ্ম র্ধ্ব র‍্যা দ্বন্দ্ব স্বাস্থ্য শ্রদ্ধা কৃষ্ণ উজ্জ্বল</p><p><b>মোটা অক্ষর</b> এবং <i>বাঁকা অক্ষর</i>। আমি বাংলায় গান গাই, আমি বাংলার গান গাই। কিংকর্তব্যবিমূঢ় হয়ে সে দাঁড়িয়ে রইল।</p><p>Mixed: আমার ESP32 ও RG35XX — ১২৩ / 123 টাকা ৳৫০০।</p>''',
+'c4':'<h1>Long chapter</h1>'+''.join('<p class="j" id="p%d">Paragraph %d. The quick brown fox jumps over the lazy dog while the river keeps its extraordinary, uninterrupted conversation with the stones.</p>'%(i,i) for i in range(1,201)),
+'notes':'<h1>Notes</h1><p id="n1">1. The first note.</p><p style="page-break-before:always" id="n2">2. The second note, on its own page. <a href="c1.xhtml">Back</a></p>'}
+T={'c1':'Styles','c2':'Table and picture','c3':'বাংলা যুক্তাক্ষর','c4':'Long chapter','notes':'Notes'}
+z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED);z.writestr('mimetype','application/epub+zip',zipfile.ZIP_STORED)
+z.writestr('META-INF/container.xml','<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="O/b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+z.writestr('O/b.opf','<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">t</dc:identifier><dc:title>Reader &amp; Rendering &lt;Test&gt;: a long title that has to be cut</dc:title><dc:creator>Clove</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="s" href="s.css" media-type="text/css"/><item id="p" href="p.png" media-type="image/png"/>'+''.join('<item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>'%(k,k) for k in P)+'</manifest><spine>'+''.join('<itemref idref="%s"/>'%k for k in P)+'</spine></package>')
+z.writestr('O/nav.xhtml',X%('<nav epub:type="toc"><ol>'+''.join('<li><a href="%s.xhtml">%s</a>%s</li>'%(k,T[k],'<ol><li><a href="c4.xhtml#p100">Paragraph 100</a></li></ol>' if k=='c4' else '') for k in P)+'</ol></nav>'))
+z.writestr('O/s.css','.j{text-align:justify}.r{text-align:right}.c{text-align:center}.sc{font-variant:small-caps}td,th{border:1px solid #888;padding:4px}table{border-collapse:collapse}')
+z.writestr('O/p.png',png(260,150,lambda x,y:(x*255//260,y*255//150,140)))
+for k,b in P.items(): z.writestr('O/%s.xhtml'%k,X%b)
+z.close()
