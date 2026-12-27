@@ -6,7 +6,7 @@ static const Look LOOKS[2] = {
     { "Ink",   0x000000, 0xFFFFFF, 0x000000, 0xD8D8D8, 0x9A9A9A, 0x1A1A1A, 0x303030, 0xFF5A4A },
     { "Paper", 0xFFFFFF, 0x000000, 0xFFFFFF, 0x303030, 0x585858, 0xEAEAEA, 0xD0D0D0, 0xC62A1C },
 };
-const Look *look = &LOOKS[0]; static char dir_[1024];
+const Look *look = &LOOKS[0]; int strip_shown = 1; static char dir_[1024];
 
 void put_num(const char *dir, const char *file, const char *key, int value) {
     char *old = read_file(dir, file), out[8192]; size_t n = 0, k = strlen(key);
@@ -14,9 +14,10 @@ void put_num(const char *dir, const char *file, const char *key, int value) {
     snprintf(out + n, sizeof out - n, "%s=%d\n", key, value); write_file(dir, file, out); free(old);
 }
 void look_open(const char *dir) {                      /* Clove 0.1 had three themes, of which number 2 was the light one */
-    snprintf(dir_, sizeof dir_, "%s", dir ? dir : ""); char *s = dir ? read_file(dir, "home.txt") : NULL; look = &LOOKS[!!num(s, "paper", num(s, "theme", 0) == 2)]; free(s);
+    snprintf(dir_, sizeof dir_, "%s", dir ? dir : ""); char *s = dir ? read_file(dir, "home.txt") : NULL; look = &LOOKS[!!num(s, "paper", num(s, "theme", 0) == 2)]; strip_shown = !!num(s, "strip", 1); free(s);
 }
 void look_next(void) { look = &LOOKS[look == LOOKS]; if (*dir_) put_num(dir_, "home.txt", "paper", look != LOOKS); }
+void strip_toggle(void) { strip_shown = !strip_shown; if (*dir_) put_num(dir_, "home.txt", "strip", strip_shown); }
 
 /* Icons: outlines on a 24x24 grid. A tiny circle is a dot. */
 #define P(d) "<path d='" d "'/>"
@@ -60,7 +61,30 @@ void row(Ui *u, int y, int h, int on, const char *mark, const char *name, const 
     text(u, name, x, top, w, ROW, on ? look->on : look->ink, LEFT); if (two) text(u, second, x, y + 30, w, LABEL, on ? look->on : look->dim, LEFT);
     if (value && *value) text(u, value, W - MARGIN - 160, y + (h - 23) / 2 + 1, 160, LABEL, on ? look->on : look->dim, RIGHT);
 }
-void hint(Ui *u, const char *s) { text(u, s, MARGIN, 433, W - 2 * MARGIN, LABEL, look->dim, LEFT); }
+/* ---------- the button strip ---------- */
+#define CROSS "M9.300 3h5.400v6.300H21v5.400h-6.300V21H9.300v-6.300H3V9.300h6.300z"
+static const char I_DPAD[] = P(CROSS), I_UPDOWN[] = P(CROSS) P("M12 6v2M12 16v2"), I_SIDES[] = P(CROSS) P("M6 12h2M16 12h2");
+enum { KEY = 26 };
+static int key_width(Ui *u, const char *name) { return strlen(name) == 1 ? KEY : text_width(u, name, 90, LABEL, LEFT | BOLD) + 16; }
+static void key(Ui *u, const char *name, int x, int y, int c) {      /* a button: an outline with its name in it */
+    int w = key_width(u, name);
+    for (int j = 0; j < KEY; j++) for (int i = 0; i < w; i++) { float k = inside(i + .5f, j + .5f, w, KEY, KEY / 2.f) - inside(i - 1.3f, j - 1.3f, w - 3.6f, KEY - 3.6f, KEY / 2.f - 1.8f); if (k > 0) blend(at(u, x + i, y + j), c >> 16, c >> 8 & 255, c & 255, k); }
+    text(u, name, x, y + 1, w, LABEL, c, CENTER | BOLD);
+}
+void strip(Ui *u) { fill(u, 0, STRIP, W, 1, look->line); }
+void buttons(Ui *u, const char *items, const char *right) { buttons_in(u, items, right, look->icon, look->dim, look->line); }
+void buttons_in(Ui *u, const char *items, const char *right, int kc, int label, int rule) {
+    if (!strip_shown) { if (right) text(u, right, MARGIN, STRIP + 9, 160, LABEL, label, LEFT); return; }
+    char b[300], *save; int x = MARGIN - 12, end = W - 24, y = STRIP + 8; snprintf(b, sizeof b, "%s", items); fill(u, 0, STRIP, W, 1, rule);
+    if (right) { int w = text_width(u, right, 160, LABEL, LEFT); text(u, right, end - w, STRIP + 9, 160, LABEL, label, LEFT); end -= w + 16; }
+    for (char *p = strtok_r(b, "|", &save); p; p = strtok_r(NULL, "|", &save)) {
+        char *name = strchr(p, ' '); *name++ = 0; const char *N[8]; int n = 0, w = 0;
+        for (; *p; p++) { const char *k = *p == 'A' ? "A" : *p == 'B' ? "B" : *p == 'X' ? "X" : *p == 'Y' ? "Y" : *p == 'L' ? "L1" : *p == 'R' ? "R1" : *p == 'l' ? "L2" : *p == 'r' ? "R2" : *p == 'S' ? "START" : *p == 'T' ? "SELECT" : *p == 'M' ? "MENU" : *p == '^' ? I_UPDOWN : *p == '<' ? I_SIDES : I_DPAD; N[n++] = k; w += (*k == '<' ? KEY : key_width(u, k)) + 5; }
+        int t = text_width(u, name, 160, LABEL, LEFT); if (x + w + 1 + t > end) break;
+        for (int i = 0; i < n; i++) { if (*N[i] == '<') { icon(u, N[i], x, y, KEY, kc); x += KEY + 5; } else { key(u, N[i], x, y, kc); x += key_width(u, N[i]) + 5; } }
+        text(u, name, x + 1, STRIP + 9, 160, LABEL, label, LEFT); x += t + 17;
+    }
+}
 void progress(Ui *u, int x, int y, int w, float k) { fill(u, x, y, w, 3, look->line); fill(u, x, y, (int)(w * fz_clamp(k, 0, 1)), 3, look->ink); }
 void scroll_mark(Ui *u, int y, int h, int top, int rows, int n) { if (n <= rows) return; int k = h * rows / n; if (k < 24) k = 24; fill(u, W - 9, y + (h - k) * top / (n - rows), 3, k, look->line); }
 void lines(Ui *u, const char *s, int y, int size, int rgb) {

@@ -10,7 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { S_HOME, S_SETTINGS, S_CLOCK, MAX_APPS = 64, COLS = 4, PER_PAGE = 12, LEFT_X = 56, TOP_Y = 60, STEP_X = 148, STEP_Y = 134, OWN = 56 };
+enum { S_HOME, S_SETTINGS, S_CLOCK, MAX_APPS = 64, COLS = 4, PER_PAGE = 12, LEFT_X = 56, TOP_Y = 50, STEP_X = 148, STEP_Y = 126, OWN = 56 };
 typedef struct { char *name, *script; const char *icon; fz_pixmap *own; } Tile;   /* script NULL: Consoles or Settings; icon NULL: its own picture or first letter */
 enum { C_THEME, C_LIGHT, C_FORMAT, C_CLOCK, C_OFF, C_COUNT };
 struct App {
@@ -94,12 +94,13 @@ static void draw_home(App *a) {
         int n = i % PER_PAGE, x = LEFT_X + n % COLS * STEP_X, y = TOP_Y + n / COLS * STEP_Y, on = i == a->sel; draw_tile(a, &a->tiles[i], x, y);
         text(U, a->tiles[i].name, x - 28, y + CIRCLE + 8, CIRCLE + 56, LABEL, on ? look->ink : look->dim, CENTER | (on ? BOLD : 0));
     }
-    if (pages > 1) for (int i = 0; i < pages; i++) round_fill(U, W / 2 - pages * 8 + i * 16 + 4, 464, 8, 8, 4, i == page ? look->ink : look->line);
+    if (pages > 1) for (int i = 0; i < pages; i++) round_fill(U, W / 2 - pages * 8 + i * 16 + 4, 425, 8, 8, 4, i == page ? look->ink : look->line);
+    buttons(U, pages > 1 ? "+ Move|A Open|LR Page|T Hide" : "+ Move|A Open|T Hide", NULL);
 }
 static void draw_settings(App *a) {
     static const char *N[] = { "Theme", "Brightness", "Clock", "Set date and time", "Turn off" }; char b[32]; title_battery(U, "Settings", a->host.battery());
     for (int i = 0; i < C_COUNT; i++) { b[0] = 0; if (i == C_THEME) snprintf(b, sizeof b, "%s", look->name); if (i == C_LIGHT) snprintf(b, sizeof b, "%d", a->light); if (i == C_FORMAT) snprintf(b, sizeof b, a->h12 ? "12-hour" : "24-hour"); row(U, 84 + i * 56, ROW_1, a->set == i, NULL, N[i], NULL, b); }
-    if (a->set <= C_FORMAT) hint(U, "Left and right change it");
+    buttons(U, a->set <= C_FORMAT ? "^ Choose|<A Change|B Home|T Hide" : a->set == C_CLOCK ? "^ Choose|A Open|B Home|T Hide" : "^ Choose|A Turn off|B Home|T Hide", NULL);
 }
 static const char *MONTHS[] = { "Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec" };
 static int month_days(int m, int y) { static const int D[] = { 31,28,31,30,31,30,31,31,30,31,30,31 }; return m == 2 && ((y % 4 == 0 && y % 100) || y % 400 == 0) ? 29 : D[m-1]; }
@@ -110,7 +111,7 @@ static void draw_clock(App *a) {
         if (i == 1) snprintf(b, sizeof b, "%s", MONTHS[a->part[1]-1]); else snprintf(b, sizeof b, i == 3 || i == 4 ? "%02d" : "%d", a->part[i]);
         text(U, b, x, 180, 112, TITLE, on ? look->on : look->ink, CENTER | BOLD); text(U, N[i], x, 226, 112, LABEL, on ? look->on : look->dim, CENTER);
     }
-    hint(U, "Up and down change it \xC2\xB7 A saves \xC2\xB7 B cancels");
+    buttons(U, "< Choose|^ Change|A Save|B Cancel|T Hide", NULL);
 }
 static void draw_home_frame(App *a) { ground(U); draw_home(a); fz_copy_pixmap_rect(a->ui.ctx, a->still, a->ui.pix, fz_make_irect(0, 0, W, H), NULL); a->drawn = (long)(a->host.clock() / 60); a->drawn_battery = a->host.battery(); }
 static void draw(App *a) {
@@ -165,7 +166,7 @@ static int key_home(App *a, unsigned k, int *stay) {   /* 1 when the screen is a
     glide(a, from); return 1;
 }
 int app_key(App *a, unsigned k) {
-    int stay = 1; if (k == K_SELECT) { int s = a->set; a->set = C_THEME; change(a, 1); a->set = s; }
+    int stay = 1; if (k == K_SELECT) strip_toggle();
     else if (a->screen == S_HOME) { if (key_home(a, k, &stay)) return stay; }
     else if (a->screen == S_SETTINGS) {
         if (k == K_B) a->screen = S_HOME;

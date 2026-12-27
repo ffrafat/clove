@@ -25,7 +25,7 @@ Every screen follows this file. If something isn't covered, add the rule here fi
 | `line` | `#303030` | `#D0D0D0` | The empty part of a progress line, separators |
 | `alert` | `#FF5A4A` | `#C62A1C` | Battery at 15% or less, removing, failures |
 
-- These two are the only themes. SELECT on Home switches them, and every app follows.
+- These two are the only themes. Settings on Home switches them, and every app follows.
 - **Book pages are the exception.** They keep their own reading themes (Light, Sepia, Dark, Black), because reading comfort comes first. The library and menus around them are Ink.
 - New greys must stay neutral in 16-bit colour: `value & 4` must be 0. `test/check-colors.py` checks this and the contrast.
 
@@ -47,11 +47,11 @@ Plus Jakarta Sans, and Anek Bangla for Bengali. Medium and Bold only. Sizes in p
 
 ## Layout
 
-- Margin: 36 left and right for text, 24 at the top and bottom. The selected row reaches 16 past the text.
+- Margin: 36 left and right for text, 24 at the top. Everything ends above 440, where the button strip starts. The selected row reaches 16 past the text.
 - Spacing comes in steps of 8: 8, 16, 24, 32, 48.
 - **Status bar** (Home only): time in `ink` bold on the left, date in `dim` in the middle, battery on the right. Apps show only their title and, on the right, the battery in `dim`.
-- **Icon grid:** 4 columns, 3 rows, 148 by 134 per cell. More pages: small dots at the bottom.
-- **List:** rows 56 high with a second line, 50 without. At most 6 or 7 rows are visible; the list scrolls by one.
+- **Icon grid:** 4 columns, 3 rows, 148 by 126 per cell. More pages: small dots at the bottom.
+- **List:** rows 56 high with a second line, 50 without. At most 5 or 6 rows are visible; the list scrolls by one.
 
 ## Shapes
 
@@ -92,7 +92,7 @@ The same button does the same kind of thing everywhere:
 | L1 / R1 | Previous / next: page, tab or song |
 | L2 / R2 | A bigger step: chapter |
 | START | The app's main control: the menu in Books, play and pause in Music |
-| SELECT | The other theme. On a book page: the next page theme |
+| SELECT | Shows or hides the button strip, in all apps |
 | MENU | Save and go Home |
 | X, Y | Extra actions of that app. Never the only way to do something |
 | Volume | Volume |
@@ -100,14 +100,14 @@ The same button does the same kind of thing everywhere:
 
 ## Shared parts
 
-- **Hint line:** at most one per screen, at the bottom left, in `dim`: "A plays · X mixes everything". Button name first, then what it does, separated by " · ". Leave out what is obvious (D-pad, B).
+- **Button strip:** the bottom 40 pixels of every screen, under a `line`. Outlined buttons in `icon`, and after each what it does now, in one or two words, in `dim`. It follows the selection and the state: "Play" becomes "Pause". Only buttons that do something are shown, the most important first; what doesn't fit is left out. The small marks in the D-pad show the directions meant. On book pages it has the page theme's colours and the text ends above it. It isn't shown while the console works on something.
 - **Progress:** a 3-pixel line, the done part in `ink`. No knob, no percentage beside it unless it is the only information.
 - **Power menu:** `panel` across the full width at the bottom, over the dimmed app. The same circles as on Home, without colours.
 - **Confirming:** a full screen with the question as title, one or two lines saying what happens, then the answers as a list. The safe answer is selected first.
 - **Working:** title, what is happening now, progress line. Say so if the console must not be turned off.
 - **Empty:** a large outline icon, one title, one line saying what to do.
 - **Failure:** what went wrong, what state things are in now, what to do. No codes.
-- **Short messages** (volume, shuffle): bottom left in place of the hint line, for 1.5 seconds or until the next button.
+- **Short messages** (volume, shuffle): in place of the button strip, for 1.5 seconds or until the next button.
 - **Covers:** as large as the screen allows, at the left, with the text beside or below, left-aligned. No cover: `panel` with the outline note or book.
 
 ## Words
@@ -130,7 +130,7 @@ A large standing battery on black: outline and fill in white, with a lightning b
 - [ ] Uses only the colours, sizes and shapes above, taken from `src/look.c`, with no values of its own
 - [ ] Looks right in Ink and Paper
 - [ ] One selected item on every screen, and B always leads back
-- [ ] Buttons match the table
+- [ ] Buttons match the table, and the button strip says what they really do in every state
 - [ ] Empty, working, failure and very long names are designed too
 - [ ] Bengali names look right
 - [ ] Outline icon on Home, with a name of 10 letters or fewer

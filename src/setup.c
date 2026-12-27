@@ -21,20 +21,22 @@ static void draw(App *a) {
         row(U, 104, ROW_1, a->sel == R_INSTALL, NULL, a->was ? "Update or repair" : "Install", NULL, NULL);
         row(U, 160, ROW_1, a->sel == R_PICTURES, NULL, "New charging pictures", NULL, a->state == PIC_UNKNOWN ? "Not for this version" : a->pictures ? "Yes" : "No");
         row(U, 216, ROW_1, a->sel == R_REMOVE, NULL, "Remove Clove", NULL, a->was ? NULL : "Not installed"); row(U, 272, ROW_1, a->sel == R_CLOSE, NULL, "Close", NULL, NULL);
-        lines(U, a->sel == R_PICTURES ? "Changes ramdisk.img, which the console needs to start.\nThe original is kept. Leave this at No if you are unsure." : a->sel == R_REMOVE ? "Puts GarlicOS back as it was.\nBooks, music, games and saves stay." : a->sel == R_INSTALL ? "Games, saves and settings are not touched.\nDo not turn the console off while it works." : "", 408, LABEL, look->dim);
+        lines(U, a->sel == R_PICTURES ? "Changes ramdisk.img, which the console needs to start.\nThe original is kept. Leave this at No if you are unsure." : a->sel == R_REMOVE ? "Puts GarlicOS back as it was.\nBooks, music, games and saves stay." : a->sel == R_INSTALL ? "Games, saves and settings are not touched.\nDo not turn the console off while it works." : "", 372, LABEL, look->dim);
+        buttons(U, a->sel == R_INSTALL ? a->was ? "^ Choose|A Update|B Close|T Hide" : "^ Choose|A Install|B Close|T Hide" : a->sel == R_PICTURES && a->state != PIC_UNKNOWN ? "^ Choose|<A Change|B Close|T Hide" : a->sel == R_REMOVE && a->was ? "^ Choose|A Remove|B Close|T Hide" : a->sel == R_CLOSE ? "^ Choose|AB Close|T Hide" : "^ Choose|B Close|T Hide", NULL);
     } else if (a->screen == S_CONFIRM) {
         title_battery(U, a->removing ? "Remove Clove?" : "Change the charging pictures?", bat);
         lines(U, a->removing ? "GarlicOS will start as it did before.\nYour books, music and reading positions stay on the card." : "This changes ramdisk.img, which the console needs to start.\nThe original stays on the card as ramdisk.old.", 78, LABEL, look->dim);
         row(U, 160, ROW_1, !a->sure, NULL, "Go back", NULL, NULL); if (a->sure) pill(U, 216, ROW_1);
         text(U, a->removing ? "Remove Clove" : "Install with new pictures", MARGIN, 228, W - 2 * MARGIN, ROW, a->sure ? look->on : a->removing ? look->alert : look->ink, LEFT);
+        buttons(U, a->sure ? a->removing ? "^ Choose|A Remove|B Back|T Hide" : "^ Choose|A Install|B Back|T Hide" : "^ Choose|AB Back|T Hide", NULL);
     } else if (a->screen == S_WORK) {
         int n = install_steps(a->removing); title_battery(U, a->removing ? "Removing Clove" : "Installing Clove", bat);
-        text(U, a->step < n ? install_name(a->removing, a->step) : "", MARGIN, 196, W - 2 * MARGIN, ROW, look->ink, LEFT); progress(U, MARGIN, 240, W - 2 * MARGIN, (float)a->step / n); hint(U, "Do not turn the console off");
+        text(U, a->step < n ? install_name(a->removing, a->step) : "", MARGIN, 196, W - 2 * MARGIN, ROW, look->ink, LEFT); progress(U, MARGIN, 240, W - 2 * MARGIN, (float)a->step / n); text(U, "Do not turn the console off", MARGIN, 256, W - 2 * MARGIN, LABEL, look->dim, LEFT);
     } else {
         int ok = a->screen == S_DONE; title_battery(U, ok ? a->removing ? "Clove is removed" : "Clove is installed" : "Clove stopped", bat);
         if (ok) { lines(U, a->removing ? "Turn the console off and on again.\nGarlicOS will start as before." : "Turn the console off and on again to see the new home screen.\nHold START while it starts to open GarlicOS instead.", 84, LABEL, look->ink); lines(U, a->note, 160, LABEL, look->alert); }
         else { lines(U, a->error, 84, ROW, look->alert); snprintf(b, sizeof b, a->step ? "Stopped at: %s. The console still starts." : "Nothing was changed.", install_name(a->removing, a->step)); text(U, b, MARGIN, 230, W - 2 * MARGIN, LABEL, look->dim, LEFT); }
-        hint(U, ok ? "A turns it off now \xC2\xB7 B closes" : "B closes");
+        buttons(U, ok ? "A Turn off now|B Close|T Hide" : "B Close|T Hide", NULL);
     }
     power_locked = a->screen == S_WORK; a->host.present(a->ui.pix->samples, a->ui.pix->stride);
 }
@@ -52,7 +54,7 @@ static void begin(App *a) {
 }
 int app_key(App *a, unsigned k) {
     if (a->screen == S_WORK) return 1;
-    if (k == K_SELECT) { look_next(); draw(a); return 1; }
+    if (k == K_SELECT) { strip_toggle(); draw(a); return 1; }
     if (a->screen == S_MENU) {
         if (k == K_UP || k == K_DOWN) a->sel = (a->sel + (k == K_UP ? ROWS - 1 : 1)) % ROWS;
         else if (k == K_B || k == K_MENU || (k == K_A && a->sel == R_CLOSE)) return 0;

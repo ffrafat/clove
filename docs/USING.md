@@ -1,5 +1,11 @@
 # Using Clove
 
+## Button strip
+
+The strip at the bottom shows what the buttons do right now. SELECT hides it on every screen, and brings it back. In a book, the page then uses the full height; you stay at the same place.
+
+Change the theme of the apps in Settings on Home, and the theme of book pages in the menu of a book (START).
+
 ## Power button
 
 This works in Home, Books, Music and Clove. In games and the GarlicOS menu, the power button does what GarlicOS makes it do.
@@ -14,7 +20,7 @@ This works in Home, Books, Music and Clove. In games and the GarlicOS menu, the 
 |---|---|
 | D-pad, A, B | Move, open, back |
 | L1 / R1 | Previous / next page of icons |
-| SELECT | The other theme: Ink (black) or Paper (white). All apps follow |
+| SELECT | Show or hide the button strip |
 | START or MENU, held while the console starts | Skip Clove and open GarlicOS |
 
 **Consoles** opens the GarlicOS menu with your games. Its fourth button, **Home**, leads back. RetroArch has its own icon on the home screen.
@@ -33,7 +39,7 @@ Copy EPUB files without DRM into `Books`.
 | Y | Contents | |
 | X | Pick a link or footnote, A to follow, B to return | |
 | START | Contents, size, margins, spacing, font, theme, brightness | |
-| SELECT | Next page theme: Light, Sepia, Dark, Black | Ink or Paper |
+| SELECT | Show or hide the button strip | Same |
 | B | Back to the library | Leave |
 
 More fonts: put `.ttf` or `.otf` files in `Roms/APPS/reader/fonts`.

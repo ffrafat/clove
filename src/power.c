@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 static const struct { int action; const char *name, *icon; } ITEMS[] = { { P_OFF, "Turn off", I_POWER }, { P_RESTART, "Restart", I_RESTART }, { P_SCREEN, "Screen off", I_MOON }, { P_HOME, "Home", I_HOUSE } };
-enum { TOP = 272 };
+enum { TOP = 280 };
 static void (*show_)(const uint8_t *, int); static int (*battery_)(void); static int count, open_, sel; static uint8_t below[W*H*3]; static Ui ui; int power_locked;
 
 static fz_font *load_font(fz_context *ctx, const char *name, int bold, int italic, int exact) { (void)italic; (void)exact; return ui_font(ctx, name, bold); }
@@ -21,12 +21,11 @@ static void draw(void) {
     for (int y = 0; y < H; y++) { uint8_t *d = at(&ui, 0, y); const uint8_t *s = below + y * W * 3; for (int x = 0; x < W * 3; x++) d[x] = s[x] * 5 / 16; }   /* the app, dimmed */
     char b[40]; int bat = battery_(); fill(&ui, 0, TOP, W, H - TOP, look->panel);
     for (int i = 0; i < count; i++) {      /* in the columns of the home screen */
-        int x = 56 + i * 148, y = TOP + 24, on = i == sel; if (on) round_fill(&ui, x, y, CIRCLE, CIRCLE, CIRCLE / 2.f, look->ink);
+        int x = 56 + i * 148, y = TOP + 20, on = i == sel; if (on) round_fill(&ui, x, y, CIRCLE, CIRCLE, CIRCLE / 2.f, look->ink);
         icon(&ui, ITEMS[i].icon, x + (CIRCLE - GLYPH) / 2.f, y + (CIRCLE - GLYPH) / 2.f, GLYPH, on ? look->on : look->icon);
         text(&ui, ITEMS[i].name, x - 28, y + CIRCLE + 8, CIRCLE + 56, LABEL, on ? look->ink : look->dim, CENTER | (on ? BOLD : 0));
     }
-    if (bat >= 0) snprintf(b, sizeof b, "Battery %d%% \xC2\xB7 B closes", bat); else snprintf(b, sizeof b, "B closes");
-    hint(&ui, b);
+    snprintf(b, sizeof b, "Battery %d%%", bat); buttons(&ui, "+ Move|A Select|B Close", bat >= 0 ? b : NULL);
     show_(ui.pix->samples, ui.pix->stride);
 }
 void power_open(void) { if (open_ || !ready()) return; sel = 0; open_ = 1; draw(); }

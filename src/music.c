@@ -14,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { ALBUMS, ARTISTS, SONGS, TABS, ROWS = 6, LIST_Y = 76, ART = 236, MAX_SONGS = 8000 };
+enum { ALBUMS, ARTISTS, SONGS, TABS, ROWS = 5, LIST_Y = 76, STEP = 62, ART = 236, MAX_SONGS = 8000 };
 typedef struct { char *path, *title, *artist, *album, *by; int disc, track, secs, known; long size, mtime; } Song;     /* by: who the album is filed under */
 typedef struct { int first, n; } Group;
 struct App {
@@ -153,18 +153,18 @@ static void draw_list(App *a) {
             Group *g = &a->groups[a->tab][i]; Song *s = &a->songs[g->first]; here = cur && cur >= s && cur < s + g->n; one = a->tab == ALBUMS ? s->album : s->by; int k = 1; if (a->tab == ARTISTS) for (int j = 1; j < g->n; j++) k += !!strcasecmp(s[j].album, s[j-1].album);
             if (a->tab == ALBUMS) snprintf(b, sizeof b, "%s", s->by); else snprintf(b, sizeof b, "%d album%s", k, k == 1 ? "" : "s"); snprintf(c, sizeof c, "%d song%s", g->n, g->n == 1 ? "" : "s");
         }
-        row(U, LIST_Y + (i - top) * ROW_2, ROW_2, i == sel, here ? I_NOTE : NULL, one, b, c);
+        row(U, LIST_Y + (i - top) * STEP, ROW_2, i == sel, here ? I_NOTE : NULL, one, b, c);
     }
-    scroll_mark(U, LIST_Y, ROWS * ROW_2, top, ROWS, n);
+    scroll_mark(U, LIST_Y, ROWS * STEP - 6, top, ROWS, n);
 }
-/* The bottom line: a short message or the volume if there is one, otherwise s. */
-static void bottom(App *a, const char *s) {
-    if (a->volume_shown > now()) { text(U, "Volume", MARGIN, 433, 80, LABEL, look->ink, LEFT); progress(U, 124, 444, 240, (float)a->volume / VOLUME_MAX); } else if (a->note_until > now()) text(U, a->note, MARGIN, 433, W - 2 * MARGIN, LABEL, look->ink, LEFT); else if (s) hint(U, s);
+/* The bottom strip: a short message or the volume if there is one, otherwise the buttons. */
+static void bottom(App *a, const char *items) {
+    if (a->volume_shown > now()) { strip(U); text(U, "Volume", MARGIN, STRIP + 9, 80, LABEL, look->ink, LEFT); progress(U, 124, STRIP + 20, 240, (float)a->volume / VOLUME_MAX); } else if (a->note_until > now()) { strip(U); text(U, a->note, MARGIN, STRIP + 9, W - 2 * MARGIN, LABEL, look->ink, LEFT); } else buttons(U, items, NULL);
 }
 static void draw_mini(App *a) {           /* what is playing, under the lists */
-    Song *s = current(a); EngineState e = engine_state(); if (!s) { bottom(a, "A plays \xC2\xB7 X mixes everything \xC2\xB7 L and R switch"); return; }
-    progress(U, MARGIN, 418, W - 2 * MARGIN, e.len > 0 ? (float)(e.pos / e.len) : 0); if (a->volume_shown > now() || a->note_until > now()) { bottom(a, NULL); return; }
-    char b[600]; snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->title, s->artist); icon(U, e.playing ? I_PAUSE : I_PLAY, MARGIN - 4, 432, 24, look->ink); text(U, b, MARGIN + 28, 433, 440, LABEL, look->ink, LEFT); text(U, "Y opens", 504, 433, 100, LABEL, look->dim, RIGHT);
+    Song *s = current(a); EngineState e = engine_state(); char b[600]; int open = a->open >= 0, plays = open || a->tab == SONGS;
+    snprintf(b, sizeof b, "+ Choose|A %s|B %s%s|X Mix all%s", plays ? "Play" : "Open", open ? "Back" : "Home", open ? "" : "|LR Tab", s ? "|Y Player" : "|T Hide"); bottom(a, b); if (!s) return;
+    progress(U, MARGIN, 394, W - 2 * MARGIN, e.len > 0 ? (float)(e.pos / e.len) : 0); snprintf(b, sizeof b, "%s \xC2\xB7 %s", s->title, s->artist); icon(U, e.playing ? I_PAUSE : I_PLAY, MARGIN - 4, 405, 24, look->ink); text(U, b, MARGIN + 28, 405, W - 2 * MARGIN - 28, LABEL, look->ink, LEFT);
 }
 static void draw_playing(App *a) {
     Song *s = current(a); EngineState e = engine_state(); char b[600]; if (!s) return;
@@ -176,14 +176,14 @@ static void draw_playing(App *a) {
     progress(U, MARGIN, 388, W - 2 * MARGIN, e.len > 0 ? (float)(e.pos / e.len) : 0); length((int)e.pos, b, sizeof b); text(U, b, MARGIN, 398, 120, LABEL, look->dim, LEFT); length((int)(e.len + .5), b, sizeof b); text(U, b, 484, 398, 120, LABEL, look->dim, RIGHT);
     if (a->shuffle) icon(U, I_MIX, a->repeat ? 288 : 308, 398, 24, look->ink);
     if (a->repeat) icon(U, a->repeat == REPEAT_ONE ? I_ONE : I_LOOP, a->shuffle ? 328 : 308, 398, 24, look->ink);
-    bottom(a, "A pauses \xC2\xB7 X shuffles \xC2\xB7 Y repeats");
+    bottom(a, e.playing ? "A Pause|B List|LR Song|< Seek|X Shuffle|Y Repeat" : "A Play|B List|LR Song|< Seek|X Shuffle|Y Repeat");
 }
 static void draw(App *a) {
     char b[80]; ground(U);
     if (!a->nsongs) empty(U, I_NOTE, "No music yet", "Copy MP3, FLAC or OGG files into the Music folder on the card.");
     else if (!ready(a)) { title_battery(U, "Adding your music", a->host.battery()); snprintf(b, sizeof b, "%d of %d songs", a->scanned, a->nsongs); text(U, b, MARGIN, 196, W - 2 * MARGIN, ROW, look->ink, LEFT); progress(U, MARGIN, 240, W - 2 * MARGIN, (float)a->scanned / a->nsongs); }
     else if (a->playing) draw_playing(a); else { draw_list(a); draw_mini(a); }
-    if (!a->nsongs) bottom(a, NULL);
+    if (!a->nsongs || !ready(a)) bottom(a, "B Home|T Hide");
     EngineState e = engine_state(); a->drawn = (long)e.pos * 8 + e.playing + (a->volume_shown > now()) * 2 + (a->note_until > now()) * 4 + (long)e.changes * 1000003; a->host.present(a->ui.pix->samples, a->ui.pix->stride);
 }
 
@@ -219,7 +219,7 @@ static void key_playing(App *a, unsigned k) {
 }
 int app_key(App *a, unsigned k) {
     if (k == K_MENU) return 0;
-    if (k == K_SELECT) { look_next(); draw(a); return 1; }
+    if (k == K_SELECT) { strip_toggle(); draw(a); return 1; }
     if (k == K_VOLUP) set_volume(a, a->volume + 1); else if (k == K_VOLDOWN) set_volume(a, a->volume - 1);
     else if (!a->nsongs || !ready(a)) { if (k == K_B) return 0; }
     else if (k == K_START) { if (a->nqueue) engine_pause(engine_state().playing); }

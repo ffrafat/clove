@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { FOOT = 10, CACHE = 4, MAX_BOOKS = 500, MAX_FONTS = 16, HISTORY = 32, ROWS = 6, TOC_ROWS = 7, MENU_ROWS = 7 };
+enum { FOOT = 10, CACHE = 4, MAX_BOOKS = 500, MAX_FONTS = 16, HISTORY = 32, ROWS = 5, TOC_ROWS = 6, MENU_ROWS = 6 };
 enum { S_LIBRARY, S_READ, S_MENU, S_TOC, S_LINKS, S_MESSAGE };
 enum { M_CONTENTS, M_SIZE, M_MARGIN, M_SPACING, M_FONT, M_THEME, M_LIGHT, M_LIBRARY, M_COUNT };
 
@@ -40,7 +40,8 @@ struct App {
     Link *links; int nlinks, link;
     fz_location history[HISTORY]; int nhistory;
     int menu; Settings before; uint8_t cover[CW * CH * 3]; const Book *cover_of; int has_cover;
-    pid_t counter; int pipe; unsigned layout;
+    pid_t counter; int pipe; unsigned layout; int strip;             /* strip: the pages leave room for the button strip */
+    fz_location linked, was, now; unsigned was_layout; int guess;                 /* linked: the page whose links are known; was, now: the place before and after the strip changed */
     int dirty;
 };
 
@@ -70,7 +71,7 @@ static void save_book(App *a, Book *b) {
 
 /* ---------- styles ---------- */
 static unsigned layout_id(App *a) {
-    char b[600]; snprintf(b, sizeof b, "v2 %d %d %d %s", a->s.size, a->s.margin, a->s.spacing,
+    char b[600]; snprintf(b, sizeof b, "%s %d %d %d %s", a->strip ? "v3" : "v2", a->s.size, a->s.margin, a->s.spacing,
         a->s.font == 0 ? "b" : a->s.font == 1 ? "s" : a->s.font == 2 ? "n" : a->fonts[a->s.font - 3]);
     return hash(b, 2166136261u);
 }
@@ -82,7 +83,7 @@ static void style(App *a, fz_context *ctx, fz_document *doc) {
     if (a->s.font) { const char *f = a->s.font == 1 ? "serif" : a->s.font == 2 ? "sans-serif" : a->fonts[a->s.font - 3];
         snprintf(css + n, sizeof css - n, "*{font-family:\"%s\" !important}", f); }
     fz_style_document(ctx, doc, 1, css);
-    fz_layout_document(ctx, doc, W, H - FOOT, a->s.size);
+    fz_layout_document(ctx, doc, W, (a->strip ? STRIP - 4 : H) - FOOT, a->s.size);
 }
 static App *font_app;
 static fz_font *load_font(fz_context *ctx, const char *name, int bold, int italic, int exact) {
@@ -207,6 +208,7 @@ static int position(App *a, int *total) {
 }
 static int permille(App *a) {
     int total, p = position(a, &total); if (total) return total > 1 ? (p - 1) * 1000 / (total - 1) : 1000;
+    if (a->guess >= 0) return a->guess;                                /* the last known value, until the pages are counted again */
     return (int)((a->loc.chapter + (a->loc.page + 1.f) / chapter_pages(a, a->loc.chapter)) * 1000 / a->chapters);
 }
 static int step(App *a, fz_location *l, int d) {
@@ -237,17 +239,18 @@ static void add_toc(App *a, fz_outline *o, int depth) {
     }
 }
 static void say(App *a, const char *m, int after) { snprintf(a->message, sizeof a->message, "%s", m); a->screen = S_MESSAGE; a->after_message = after; }
-static void draw(App *a);
+static void draw(App *a); static void relayout(App *a);
 static int open_book(App *a, Book *b) {
     fz_context *ctx = a->ui.ctx; fz_outline *o = NULL; int ok = 1; fz_var(o); fz_var(ok);
     say(a, "Opening\xE2\x80\xA6", S_LIBRARY); draw(a);
     fz_try(ctx) {
+        a->strip = !strip_shown; if (b->layout != layout_id(a)) a->strip = strip_shown;      /* open at the page height the place was saved with */
         a->doc = fz_open_document(ctx, b->path); style(a, ctx, a->doc);
         a->chapters = fz_count_chapters(ctx, a->doc); if (a->chapters < 1) fz_throw(ctx, FZ_ERROR_FORMAT, "no chapters");
     }
     fz_catch(ctx) { fz_report_error(ctx); ok = 0; }
-    if (!ok) { fz_drop_document(ctx, a->doc); a->doc = NULL; say(a, "This book can't be opened. It may be damaged or copy-protected.", S_LIBRARY); return 0; }
-    a->book = b; a->counts = calloc(a->chapters, sizeof(int)); a->layout = layout_id(a);
+    if (!ok) { fz_drop_document(ctx, a->doc); a->doc = NULL; say(a, "This book can't be opened.\nIt may be damaged or copy-protected.", S_LIBRARY); return 0; }
+    a->guess = b->order ? b->permille : -1; a->book = b; a->counts = calloc(a->chapters, sizeof(int)); a->layout = layout_id(a);
     if (b->layout == a->layout) {
         char *s = read_file(a->host.state, b->key), *c = s ? str(s, "counts") : strdup(""), *p = c; int i = 0;
         for (; i < a->chapters && *p; i++) a->counts[i] = (int)strtol(p, &p, 10);
@@ -259,18 +262,26 @@ static int open_book(App *a, Book *b) {
     fz_catch(ctx) fz_report_error(ctx);
     a->loc.chapter = clamp(b->chapter, 0, a->chapters - 1); int n = chapter_pages(a, a->loc.chapter);
     a->loc.page = clamp(b->layout == a->layout || b->pages < 1 ? b->page : (int)((b->page + .5f) * n / b->pages), 0, n - 1);
-    b->order = ++a->s.clock; a->screen = S_READ; save_cover(a); start_counter(a); app_save(a); return 1;
+    b->order = ++a->s.clock; a->screen = S_READ; save_cover(a); a->was_layout = 0; a->linked.chapter = -1; if (a->strip != strip_shown) { a->strip = strip_shown; relayout(a); } else { start_counter(a); app_save(a); } return 1;
 }
 static void relayout(App *a) {
     if (a->layout == layout_id(a)) return;
-    fz_context *ctx = a->ui.ctx; stop_counter(a); drop_cache(a); a->nhistory = 0;
+    fz_context *ctx = a->ui.ctx; stop_counter(a); drop_cache(a); a->linked.chapter = -1; a->guess = permille(a); int keep = a->nhistory < 4 ? a->nhistory : 4; fz_bookmark back[4]; memmove(a->history, a->history + a->nhistory - keep, keep * sizeof *a->history); a->nhistory = 0; fz_var(keep);
     int page = a->loc.page, pages = chapter_pages(a, a->loc.chapter); fz_location to = { -1, -1 }; fz_var(to);
-    fz_try(ctx) { fz_bookmark m = fz_make_bookmark(ctx, a->doc, a->loc); style(a, ctx, a->doc); to = fz_lookup_bookmark(ctx, a->doc, m); }
+    fz_try(ctx) { fz_bookmark m = fz_make_bookmark(ctx, a->doc, a->loc); for (int i = 0; i < keep; i++) back[i] = fz_make_bookmark(ctx, a->doc, a->history[i]);
+        style(a, ctx, a->doc); to = fz_lookup_bookmark(ctx, a->doc, m); for (int i = 0; i < keep; i++) { fz_location h = fz_lookup_bookmark(ctx, a->doc, back[i]); if (h.chapter >= 0) a->history[a->nhistory++] = h; } }
     fz_catch(ctx) fz_report_error(ctx);
     memset(a->counts, 0, a->chapters * sizeof(int)); a->layout = layout_id(a);
     int n = chapter_pages(a, a->loc.chapter);
     a->loc.page = clamp(to.chapter == a->loc.chapter ? to.page : (int)((page + .5f) * n / pages), 0, n - 1);
     start_counter(a); app_save(a);
+}
+/* SELECT: pages get shorter or longer. Pressing it again without turning a page returns to exactly the same place. */
+static void toggle_strip(App *a) {
+    strip_toggle(); if (!a->doc) return;
+    fz_location from = a->loc; unsigned old = a->layout; draw(a); a->strip = strip_shown; relayout(a); save_settings(a);
+    if (a->was_layout == a->layout && from.chapter == a->now.chapter && from.page == a->now.page) { a->loc = a->was; app_save(a); }
+    a->was = from; a->was_layout = old; a->now = a->loc; if (a->screen == S_LINKS) a->screen = S_READ;
 }
 static int has_letters(const char *s) { for (; *s; s++) if (isalnum((unsigned char)*s) || (unsigned char)*s >= 0xC3) return 1; return 0; }
 static void trim(char *s) { size_t n = strlen(s); while (n && strchr(" -_", s[n-1])) s[--n] = 0; }
@@ -312,14 +323,18 @@ static const char *font_name(App *a, char *b, size_t n) {
     if (a->s.font < 3) return a->s.font == 0 ? "Book" : a->s.font == 1 ? "Serif" : "Sans";
     snprintf(b, n, "%s", a->fonts[a->s.font - 3]); char *dot = strrchr(b, '.'); if (dot) *dot = 0; return b;
 }
+static int find_links(App *a);
 static void draw_page(App *a) {
     const Theme *t = theme(a); fz_pixmap *p = render(a, a->loc);
     if (p) memcpy(a->ui.pix->samples, p->samples, (size_t)H * p->stride);
     else { fill(&a->ui, 0, 0, W, H, t->bg); text(&a->ui, "This page can't be shown", 40, 220, W - 80, ROW, t->dim, CENTER); }
-    fill(&a->ui, 0, H - 2, W, 2, t->panel); fill(&a->ui, 0, H - 2, permille(a) * W / 1000, 2, t->accent);
+    if (!strip_shown) { fill(&a->ui, 0, H - 2, W, 2, t->panel); fill(&a->ui, 0, H - 2, permille(a) * W / 1000, 2, t->accent); return; }
+    char b[120]; if (a->linked.chapter != a->loc.chapter || a->linked.page != a->loc.page) find_links(a);
+    if (a->screen == S_LINKS) snprintf(b, sizeof b, "+ Choose link|A Follow|B Back"); else snprintf(b, sizeof b, "+ Page|B %s|S Menu|Y Contents%s|T Hide", a->nhistory ? "Back" : "Books", a->nlinks ? "|X Links" : "");
+    fill(&a->ui, 0, STRIP, W, H - STRIP, t->bg); buttons_in(&a->ui, b, NULL, t->dim, t->dim, t->panel); fill(&a->ui, 0, STRIP, W, 2, t->panel); fill(&a->ui, 0, STRIP, permille(a) * W / 1000, 2, t->accent);
 }
 static void draw_library(App *a) {
-    char b[64]; ground(&a->ui); if (!a->nbooks) { empty(&a->ui, I_BOOK, "No books yet", "Copy EPUB files into the Books folder on the card."); return; }
+    char b[64]; ground(&a->ui); if (!a->nbooks) { empty(&a->ui, I_BOOK, "No books yet", "Copy EPUB files into the Books folder on the card."); buttons(&a->ui, "B Home|T Hide", NULL); return; }
     title_battery(&a->ui, "Books", a->host.battery());
     int card = a->books[0].order > 0, rows = ROWS;   /* the book being read is shown large, with its cover */
     if (a->sel < a->top) a->top = a->sel;
@@ -327,7 +342,7 @@ static void draw_library(App *a) {
     if (a->sel >= a->top + rows) { rows = ROWS; a->top = a->sel - ROWS + 1; if (a->top == 0) a->top = 1; }
     if (a->top == 1 && card && a->sel < ROWS - 1) { a->top = 0; rows = ROWS - 1; }
     for (int i = 0; i < rows && a->top + i < a->nbooks; i++) {
-        Book *k = &a->books[a->top + i]; int on = a->top + i == a->sel, y = 80 + i * 62; float done = clamp(k->permille, 0, 1000) / 1000.f; b[0] = 0;
+        Book *k = &a->books[a->top + i]; int on = a->top + i == a->sel, y = 80 + i * 70; float done = clamp(k->permille, 0, 1000) / 1000.f; b[0] = 0;
         if (k->order) { if (k->permille >= 1000) snprintf(b, sizeof b, "Finished"); else snprintf(b, sizeof b, "%d%%", k->permille / 10); }
         if (card && a->top == 0) {
             if (i == 0) {
@@ -337,23 +352,23 @@ static void draw_library(App *a) {
                 text(&a->ui, "Continue reading", 142, 84, 340, LABEL, dim, LEFT); text(&a->ui, b, 484, 84, 108, LABEL, dim, RIGHT); text(&a->ui, k->title, 142, 108, 450, TITLE, ink, LEFT | BOLD); text(&a->ui, k->author, 142, 150, 450, LABEL, dim, LEFT);
                 fill(&a->ui, 142, 190, 450, 3, on ? look->dim : look->line); fill(&a->ui, 142, 190, (int)(450 * done), 3, ink); continue;
             }
-            y = 222 + (i - 1) * 62;
+            y = 226 + (i - 1) * 68;
         }
         row(&a->ui, y, ROW_2, on, NULL, k->title, k->author, b);
     }
-    scroll_mark(&a->ui, 80, 366, a->top, rows, a->nbooks);
+    scroll_mark(&a->ui, 80, 338, a->top, rows, a->nbooks); buttons(&a->ui, a->nbooks > ROWS ? "+ Choose|A Read|B Home|LR Page|T Hide" : "+ Choose|A Read|B Home|T Hide", NULL);
 }
 static int toc_here(App *a) { int n = 0; for (int i = 0; i < a->ntoc; i++) if (a->toc[i].chapter >= 0 && a->toc[i].chapter <= a->loc.chapter) n = i; return n; }
 static void draw_toc(App *a) {
     ground(&a->ui); title_battery(&a->ui, "Contents", a->host.battery());
-    if (!a->ntoc) { text(&a->ui, "This book has no table of contents", MARGIN, 84, W - 2 * MARGIN, ROW, look->dim, LEFT); return; }
+    if (!a->ntoc) { text(&a->ui, "This book has no table of contents", MARGIN, 84, W - 2 * MARGIN, ROW, look->dim, LEFT); buttons(&a->ui, "B Back|T Hide", NULL); return; }
     int top = clamp(a->tocsel - TOC_ROWS / 2, 0, a->ntoc > TOC_ROWS ? a->ntoc - TOC_ROWS : 0), here = toc_here(a);
     for (int i = 0; i < TOC_ROWS && top + i < a->ntoc; i++) {
-        Toc *c = &a->toc[top + i]; int y = 80 + i * 54, in = clamp(c->depth, 0, 4) * 24, on = top + i == a->tocsel, color = on ? look->on : look->ink; if (on) pill(&a->ui, y, ROW_1);
+        Toc *c = &a->toc[top + i]; int y = 80 + i * 58, in = clamp(c->depth, 0, 4) * 24, on = top + i == a->tocsel, color = on ? look->on : look->ink; if (on) pill(&a->ui, y, ROW_1);
         if (top + i == here) { icon(&a->ui, I_BOOK, MARGIN + in - 2, y + 16, 22, color); in += 28; }
         text(&a->ui, c->title, MARGIN + in, y + 12, W - 2 * MARGIN - in, ROW, color, LEFT);
     }
-    scroll_mark(&a->ui, 80, TOC_ROWS * 54, top, TOC_ROWS, a->ntoc);
+    scroll_mark(&a->ui, 80, TOC_ROWS * 58 - 8, top, TOC_ROWS, a->ntoc); buttons(&a->ui, a->ntoc > TOC_ROWS ? "+ Choose|A Open|B Back|LR Page|T Hide" : "+ Choose|A Open|B Back|T Hide", NULL);
 }
 static void draw_menu(App *a) {
     static const char *L[] = { "Contents", "Text size", "Margins", "Line spacing", "Font", "Page theme", "Brightness", "Back to books" };
@@ -361,7 +376,7 @@ static void draw_menu(App *a) {
     if (total) snprintf(b, sizeof b, "Page %d of %d", p, total); else snprintf(b, sizeof b, "Page %d of %d in this chapter", a->loc.page + 1, chapter_pages(a, a->loc.chapter));
     text(&a->ui, b, MARGIN, 62, W - 2 * MARGIN, LABEL, look->dim, LEFT); int top = clamp(a->menu - MENU_ROWS + 1, 0, M_COUNT - MENU_ROWS);
     for (int i = top; i < top + MENU_ROWS; i++) {
-        int y = 98 + (i - top) * 51, on = i == a->menu; b[0] = 0;
+        int y = 98 + (i - top) * 55, on = i == a->menu; b[0] = 0;
         if (i == M_SIZE) snprintf(b, sizeof b, "%d", a->s.size);
         if (i == M_MARGIN) snprintf(b, sizeof b, "%s", MARGINS[a->s.margin]);
         if (i == M_SPACING) snprintf(b, sizeof b, "%s", SPACINGS[a->s.spacing]);
@@ -371,12 +386,12 @@ static void draw_menu(App *a) {
         row(&a->ui, y, ROW_1, on, NULL, L[i], NULL, b);
         if (i == M_THEME) { round_fill(&a->ui, 492, y + 7, 36, 36, 18, 0x909090); round_fill(&a->ui, 493.5f, y + 8.5f, 33, 33, 16.5f, theme(a)->bg); text(&a->ui, "A", 492, y + 14, 36, LABEL, theme(a)->ink, CENTER | BOLD); }   /* a sample */
     }
-    scroll_mark(&a->ui, 98, MENU_ROWS * 51, top, MENU_ROWS, M_COUNT);
+    scroll_mark(&a->ui, 98, MENU_ROWS * 55 - 5, top, MENU_ROWS, M_COUNT); buttons(&a->ui, a->menu == M_CONTENTS ? "^ Choose|A Open|B Back|T Hide" : a->menu == M_LIBRARY ? "^ Choose|A Close book|B Back|T Hide" : "^ Choose|<A Change|B Back|T Hide", NULL);
 }
 static void draw(App *a) {
     const Theme *t = theme(a);
     if (a->screen == S_LIBRARY) draw_library(a);
-    else if (a->screen == S_MESSAGE) { ground(&a->ui); text(&a->ui, a->message, MARGIN, 220, W - 2 * MARGIN, ROW, look->ink, CENTER); }
+    else if (a->screen == S_MESSAGE) { ground(&a->ui); int wait = !strchr(a->message, '.'); if (wait) text(&a->ui, a->message, MARGIN, 200, W - 2 * MARGIN, ROW, look->ink, CENTER); else { lines(&a->ui, a->message, 190, ROW, look->ink); buttons(&a->ui, "A Back", NULL); } }
     else if (a->screen == S_TOC) draw_toc(a);
     else if (a->screen == S_MENU) draw_menu(a);
     else {
@@ -393,7 +408,7 @@ static void draw(App *a) {
 static int find_links(App *a) {
     fz_context *ctx = a->ui.ctx; fz_page *page = NULL; fz_link *all = NULL; fz_var(page); fz_var(all);
     for (int i = 0; i < a->nlinks; i++) free(a->links[i].uri);
-    a->nlinks = 0; a->link = 0;
+    a->nlinks = 0; a->link = 0; a->linked = a->loc;
     fz_try(ctx) {
         page = fz_load_chapter_page(ctx, a->doc, a->loc.chapter, a->loc.page); all = fz_load_links(ctx, page);
         for (fz_link *l = all; l; l = l->next) if (l->uri && !fz_is_external_link(ctx, l->uri)) {
@@ -432,8 +447,7 @@ static void menu_change(App *a, int d) {
 }
 int app_key(App *a, unsigned k) {
     if (k == K_MENU) { app_save(a); return 0; }
-    if (k == K_SELECT && a->screen != S_READ && a->screen != S_LINKS) { look_next(); draw(a); return 1; }
-    if (k == K_SELECT) { a->s.theme = (a->s.theme + 1) % NTHEMES; drop_cache(a); save_settings(a); draw(a); return 1; }
+    if (k == K_SELECT) { if (a->screen != S_MESSAGE) toggle_strip(a); draw(a); return 1; }
     switch (a->screen) {
     case S_MESSAGE: a->screen = a->after_message; break;
     case S_LIBRARY:

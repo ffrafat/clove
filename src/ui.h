@@ -1,10 +1,10 @@
 #pragma once
 #include "app.h"
 #include <mupdf/fitz.h>
-enum { NTHEMES = 4, LINES = 64 };
+enum { NTHEMES = 4, LINES = 96 };
 enum { LEFT, RIGHT, CENTER, BOLD = 8 };                /* text(): alignment, plus BOLD */
 typedef struct { const char *name; int bg, ink, dim, panel, accent; } Theme;
-typedef struct { char *text, id[40]; fz_pixmap *mask; unsigned used; } Line;
+typedef struct { char *text, id[40]; fz_pixmap *mask; unsigned used; int wide; } Line;
 typedef struct { fz_context *ctx; fz_pixmap *pix; Line lines[LINES]; unsigned tick; } Ui;
 extern const Theme THEMES[NTHEMES];
 unsigned hash(const char *s, unsigned h);            /* start with HASH */
@@ -14,6 +14,7 @@ int has_ext(const char *name, const char *ext);
 void fill(Ui *u, int x, int y, int w, int h, int rgb);
 void round_fill(Ui *u, float x, float y, float w, float h, float r, int rgb);
 void text(Ui *u, const char *s, int x, int y, int w, int size, int rgb, int align);
+int text_width(Ui *u, const char *s, int w, int size, int align);      /* of a left-aligned line, drawn in a box of w */
 void glyph(Ui *u, const char *svg, float x, float y, float size);       /* a small SVG picture */
 float inside(float x, float y, float w, float h, float r);              /* how much of a pixel is in a rounded box, 0..1 */
 void blend(uint8_t *d, int r, int g, int b, float k);

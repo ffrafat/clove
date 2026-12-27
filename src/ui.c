@@ -69,18 +69,22 @@ static fz_pixmap *text_mask(Ui *u, const char *s, int w, int size, int align) {
     fz_catch(ctx) { fz_report_error(ctx); fz_drop_pixmap(ctx, m); m = NULL; }
     return m;
 }
-void text(Ui *u, const char *s, int x, int y, int w, int size, int rgb, int align) {
+static Line *line(Ui *u, const char *s, int w, int size, int align) {
     char id[40]; snprintf(id, sizeof id, "|%d|%d|%d", w, size, align); Line *l = &u->lines[0];
-    for (int i = 0; i < LINES; i++) { Line *k = &u->lines[i]; if (k->text && !strcmp(k->id, id) && !strcmp(k->text, s)) { l = k; goto found; } if (k->used < l->used) l = k; }
-    free(l->text); fz_drop_pixmap(u->ctx, l->mask); l->text = strdup(s); strcpy(l->id, id); l->mask = text_mask(u, s, w, size, align);
-found:
-    l->used = ++u->tick; if (!l->mask) return;
+    for (int i = 0; i < LINES; i++) { Line *k = &u->lines[i]; if (k->text && !strcmp(k->id, id) && !strcmp(k->text, s)) { k->used = ++u->tick; return k; } if (k->used < l->used) l = k; }
+    free(l->text); fz_drop_pixmap(u->ctx, l->mask); l->text = strdup(s); strcpy(l->id, id); l->mask = text_mask(u, s, w, size, align); l->used = ++u->tick; l->wide = 0;
+    for (int j = 0; l->mask && j < l->mask->h; j++) { const uint8_t *m = l->mask->samples + j * l->mask->stride; for (int i = w - 1; i >= l->wide; i--) if (m[i] < 200) { l->wide = i + 1; break; } }
+    return l;
+}
+void text(Ui *u, const char *s, int x, int y, int w, int size, int rgb, int align) {
+    Line *l = line(u, s, w, size, align); if (!l->mask) return;
     int c[3] = { rgb >> 16, (rgb >> 8) & 255, rgb & 255 };
     for (int j = 0; j < l->mask->h && y + j < H; j++) {
         const uint8_t *m = l->mask->samples + j * l->mask->stride; uint8_t *d = u->pix->samples + (y + j) * u->pix->stride + x * 3;
         for (int i = 0; i < w && x + i < W; i++, d += 3) if (m[i] < 255) for (int k = 0; k < 3; k++) d[k] = (uint8_t)(c[k] + (d[k] - c[k]) * m[i] / 255);
     }
 }
+int text_width(Ui *u, const char *s, int w, int size, int align) { return line(u, s, w, size, align)->wide; }
 void glyph(Ui *u, const char *svg, float x, float y, float size) {
     fz_context *ctx = u->ctx; fz_buffer *b = NULL; fz_display_list *l = NULL; fz_device *dev = NULL; float w, h; fz_var(b); fz_var(l); fz_var(dev);
     fz_try(ctx) {
