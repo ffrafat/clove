@@ -1,5 +1,6 @@
 /* Mac test version: clove-preview home|reader|music|setup BOOKS STATE FONTS KEYS OUTDIR [APPS [OPEN]]   (keys are explained in script.c) */
 #include "app.h"
+#include "power.h"
 #include <stdio.h>
 #include <string.h>
 static uint8_t last[W*H*3];
@@ -14,6 +15,6 @@ static void off(void) { puts("shutdown"); }
 int main(int c, char **v) {
     if (c < 7 || !choose_program(v[1])) return 2;
     c--; v++;
-    Host h = { v[1], v[2], v[3], c > 6 ? v[6] : NULL, c > 7 ? v[7] : NULL, present, bright, battery, run, clock_now, set_clock, off }; App *a = app_new(&h); if (!a) return 1;
+    Host h = { v[1], v[2], v[3], c > 6 ? v[6] : NULL, c > 7 ? v[7] : NULL, screen_present, bright, battery, run, clock_now, set_clock, off }; power_init(present, battery, !strcmp(v[0], "home")); App *a = app_new(&h); if (!a) return 1;
     int r = run_script(a, v[4], v[5], last); printf("exit code %d\n", app_exit_code(a)); app_save(a); app_free(a); puts("closed"); return r < 0;
 }

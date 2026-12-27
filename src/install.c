@@ -90,6 +90,7 @@ static const char START_OLD[] = "\t\tcd $HOME\n\t\t./main\n\tfi\n", START_NEW[] 
     "\t\t\tif [ ! -f /mnt/mmc/CFW/shutdown.flag ] && grep -qx /mnt/mmc/CFW/retroarch/retroarch /mnt/mmc/CFW/retroarch/command.sh 2>/dev/null\n"
     "\t\t\tthen\n\t\t\t\trm /mnt/mmc/CFW/retroarch/command.sh\n\t\t\t\tCLOVE_MENU=home\n\t\t\tfi\n\t\tfi\n\tfi\n";
 static const char RUN_OLD[] = "\t/mnt/mmc/CFW/retroarch/command.sh\n", RUN_NEW[] = "\tif [ -f /mnt/mmc/CFW/retroarch/command.sh ]\n\tthen\n\t\t/mnt/mmc/CFW/retroarch/command.sh\n\tfi\n";
+static const char OFF_OLD[] = "\t\tpoweroff -f\n", OFF_NEW[] = "\t\t# /dev is in memory, so this mark is gone after the restart\n\t\tif [ -f /dev/clove-restart ]\n\t\tthen\n\t\t\treboot -f\n\t\tfi\n\t\tpoweroff -f\n";
 static int start_is_ours(void) { Data d = load(CARD("CFW/start", at_.card)); int r = d.p && (strstr((char *)d.p, "/mnt/mmc/CFW/clove/home.sh") || strstr((char *)d.p, "/mnt/mmc/CFW/home/run.sh")); free(d.p); return r; }
 int installed(void) { Data d = load(CARD("CFW/start", at_.card)); int r = d.p && strstr((char *)d.p, "/mnt/mmc/CFW/clove/home.sh"); free(d.p); return r; }
 static const char *original_start(Data *d) {
@@ -102,12 +103,12 @@ static const char *original_start(Data *d) {
 }
 static const char *start_on(void) {
     Data d; const char *e = original_start(&d); if (e) return e;
-    char *a = swap((char *)d.p, START_OLD, START_NEW), *b = a ? swap(a, RUN_OLD, RUN_NEW) : NULL;
+    char *a = swap((char *)d.p, START_OLD, START_NEW), *c = a ? swap(a, RUN_OLD, RUN_NEW) : NULL, *b = c ? swap(c, OFF_OLD, OFF_NEW) : NULL;
     if (!b) e = say("The GarlicOS start file is not as expected.");
     if (!e) e = put(CARD("CFW/garlic-backup/start", at_.card), d.p, d.n);
     if (!e) e = put(CARD("CFW/start.garlic", at_.card), d.p, d.n);       /* next to the real one, for repairs on a computer */
     if (!e) e = put_text(CARD("CFW/start", at_.card), b);
-    free(a); free(b); free(d.p); return e;
+    free(a); free(b); free(c); free(d.p); return e;
 }
 static const char *start_off(void) { Data d; const char *e = original_start(&d); if (!e) { e = put(CARD("CFW/start", at_.card), d.p, d.n); free(d.p); } return e; }
 

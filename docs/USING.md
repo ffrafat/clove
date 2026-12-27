@@ -1,6 +1,12 @@
 # Using Clove
 
-**Power button everywhere:** a short press turns the screen off or on. Hold it for 1.5 seconds to shut down. The screen also turns off after 5 minutes without a button press.
+## Power button
+
+This works in Home, Books, Music and Clove. In games and the GarlicOS menu, the power button does what GarlicOS makes it do.
+
+- **Short press:** screen off or on. Music plays on. The screen also turns off after 5 minutes without a button press.
+- **Hold for about a second:** the power menu, with Turn off, Restart, Screen off and, inside an app, Home. Left and Right choose, A confirms, B closes.
+- **Keep holding for 3.5 seconds:** turn off without the menu.
 
 ## Home
 

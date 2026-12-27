@@ -7,7 +7,7 @@ A home screen, an EPUB reader and a music player that go **on top of GarlicOS** 
 | ![Home screen](docs/images/home.png) | ![Book with Bengali text](docs/images/books.png) |
 | ![Music player](docs/images/music.png) | ![Installer](docs/images/install.png) |
 
-> **Early version (0.1).** Tested on one console and one card. Keep a copy of your card.
+> **Early version.** Tested on one console and one card. Keep a copy of your card.
 
 ## What you get
 
@@ -15,6 +15,7 @@ A home screen, an EPUB reader and a music player that go **on top of GarlicOS** 
 - **Books**: EPUB reader with proper Bengali text, covers, contents, footnotes, four themes and saved positions.
 - **Music**: MP3, FLAC and Ogg with albums, artists, covers, gapless play, shuffle, repeat and resume. It plays on with the screen off.
 - **New charging pictures** (optional): a flat battery while the console charges switched off.
+- **Power menu**: hold the power button to turn off, restart or switch the screen off.
 - **An installer on the console**: no USB cable or commands needed. It can also remove Clove and put GarlicOS back.
 
 ## What you need

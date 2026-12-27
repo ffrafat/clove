@@ -26,7 +26,7 @@ OURS, RAM = '6fc67680b4313945892d0aa6f671992b', '9ab21d30851813aab3a13225ea76d6f
 def check_installed(c, pictures):
     assert (c.sd / 'CFW/clove/clove').read_bytes() == (ROOT / 'build/clove').read_bytes(); assert not (c.sd / 'Roms/APPS/clove').exists()
     for n in ('Reader', 'Music', 'RetroArch', 'Clove'): assert (c.sd / f'Roms/APPS/{n}.sh').exists(), n
-    r = subprocess.run([sys.executable, ROOT / 'test/test_startup.py', c.sd / 'CFW/start'], capture_output=True, text=True); assert r.returncode == 0 and r.stdout.count('ok ') == 9, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, ROOT / 'test/test_startup.py', c.sd / 'CFW/start'], capture_output=True, text=True); assert r.returncode == 0 and r.stdout.count('ok ') == 11, r.stdout + r.stderr
     j = list((c.sd / 'CFW/lang').glob('*.json')) + [c.sd / 'CFW/skin/settings.json']; assert len(j) == 20 and all('"retroarch-label": "Home"' in f.read_text() for f in j)
     assert md5((c.misc / 'ramdisk.img').read_bytes()) == (OURS if pictures else RAM); assert not list(c.dir.rglob('*.new')), 'left-over .new file'
 def check_removed(c):

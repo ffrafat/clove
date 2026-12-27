@@ -2,6 +2,7 @@
    Used by all of Clove's apps: clove home|reader|music|setup FOLDER STATE FONTS [--apps DIR] [--open BOOK] [--keys KEYS OUTDIR]
    With --apps it is the home screen: START or MENU held at startup skips it, and a hang while starting ends it. */
 #include "app.h"
+#include "power.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -110,8 +111,11 @@ static void set_clock(time_t t) {
     if (f >= 0) close(f);
 }
 static void shut_down(void) { FILE *f = fopen(SHUTDOWN, "w"); if (f) fclose(f); quit = 1; }
+static void restart(void) { FILE *f = fopen("/dev/clove-restart", "w"); if (f) fclose(f); shut_down(); }   /* read by CFW/start, see install.c */
+#define HOLD .7       /* seconds until the power menu opens */
+#define HOLD_OFF 3.5  /* keep holding: turn off */
 static void loop(App *a) {
-    const unsigned REPEAT = K_UP | K_DOWN | K_LEFT | K_RIGHT | K_L | K_R | K_VOLUP | K_VOLDOWN; unsigned held = 0; int asleep = 0, busy = 1; double next = 0, active = now(), power_at = 0;
+    const unsigned REPEAT = K_UP | K_DOWN | K_LEFT | K_RIGHT | K_L | K_R | K_VOLUP | K_VOLDOWN; unsigned held = 0; int asleep = 0, busy = 1; int opened = 0; double next = 0, active = now(), power_at = 0;
     while (!quit) {
         if (resync) { resync = 0; held = 0; power_at = 0; active = now(); }
         struct pollfd p[2] = { { pad, POLLIN, 0 }, { pwr, POLLIN, 0 } }; double t = now(); int wait = busy ? 60 : 1000;
@@ -126,12 +130,21 @@ static void loop(App *a) {
         }
         if (n < 0 && errno != EAGAIN && errno != EINTR) break;
         t = now(); int toggle = 0;
-        while (pwr >= 0 && read(pwr, &e, sizeof e) == (ssize_t)sizeof e) if (e.type == EV_KEY) { if (e.value == 1) power_at = t; else if (!e.value) { toggle = power_at > 0; power_at = 0; } }
-        if (power_at && t - power_at > 1.5) {   /* held: ask GarlicOS for a clean shutdown */
-            shut_down(); return;
-        }
-        if (toggle || (!asleep && t - active > SLEEP_AFTER)) { asleep = !asleep || !toggle; if (asleep) { app_save(a); write_int(LIGHT, 0); } else write_int(LIGHT, light); active = t; continue; }
+        while (pwr >= 0 && read(pwr, &e, sizeof e) == (ssize_t)sizeof e) if (e.type == EV_KEY) { if (e.value == 1) power_at = t, opened = 0; else if (!e.value) { toggle = power_at > 0 && !opened; power_at = 0; } }
+        if (power_locked) { power_at = 0; toggle = 0; pressed = 0; active = t; }
+        if (power_at && t - power_at > HOLD_OFF) { shut_down(); return; }   /* GarlicOS then turns off cleanly */
+        if (power_at && !opened && t - power_at > HOLD) { opened = 1; if (asleep) { asleep = 0; write_int(LIGHT, light); } power_open(); active = t; continue; }
+        if (toggle && power_is_open()) { power_close(); active = t; continue; }
+        if (toggle || (!asleep && t - active > SLEEP_AFTER)) { power_close(); asleep = !asleep || !toggle; if (asleep) { app_save(a); write_int(LIGHT, 0); } else write_int(LIGHT, light); active = t; continue; }
         if (asleep) { if (pressed) { asleep = 0; write_int(LIGHT, light); active = t; } continue; }
+        if (pressed && power_is_open()) {
+            active = t; held &= ~REPEAT; int r = P_STAY; for (unsigned k = 1; k <= K_LAST && r == P_STAY; k <<= 1) if (pressed & k) r = power_key(k);
+            if (r == P_OFF) { shut_down(); return; }
+            if (r == P_RESTART) { restart(); return; }
+            if (r == P_HOME) return;
+            if (r == P_SCREEN) { asleep = 1; app_save(a); write_int(LIGHT, 0); }
+            continue;
+        }
         if (pressed) { active = t; next = t + .45; for (unsigned k = 1; k <= K_LAST; k <<= 1) if (pressed & k && !app_key(a, k)) return; if (now() + .2 > next) next = now() + .2; busy = 1; continue; }
         if (held & REPEAT) { if (t >= next) { active = t; for (unsigned k = 1; k <= K_LAST; k <<= 1) if (held & REPEAT & k && !app_key(a, k)) return; next = now() + .11; busy = 1; } continue; }
         busy = app_idle(a);
@@ -157,7 +170,7 @@ int main(int argc, char **argv) {
         if ((b[315 / 8] >> 315 % 8 | b[316 / 8] >> 316 % 8) & 1) { leave_screen(before); puts("skipped: button held"); return EXIT_MENU; }
         signal(SIGALRM, SIG_DFL); alarm(20);
     }
-    Host h = { argv[1], argv[2], argv[3], apps, book, present, brightness, battery, run, clock_now, set_clock, shut_down }; double t = now(); App *a = app_new(&h);
+    Host h = { argv[1], argv[2], argv[3], apps, book, screen_present, brightness, battery, run, clock_now, set_clock, shut_down }; power_init(present, battery, apps != NULL); double t = now(); App *a = app_new(&h);
     alarm(0);
     if (a) { printf("started in %.0f ms\n", (now() - t) * 1e3); fflush(stdout); if (keys) r = run_script(a, keys, out, frame) < 0 ? 2 : app_exit_code(a); else { loop(a); r = app_exit_code(a); } app_save(a); app_free(a); }
     leave_screen(before); return a ? r : 1;

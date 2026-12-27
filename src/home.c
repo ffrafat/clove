@@ -84,13 +84,7 @@ static void draw_tile(App *a, Tile *t, int x, int y) {
     }
     if (t->own) return;
     if (!t->glyph) { char l[8] = ""; int n = (unsigned char)t->name[0] < 128 ? 1 : (unsigned char)t->name[0] < 0xE0 ? 2 : 3; memcpy(l, t->name, n); if (n == 1 && l[0] >= 'a' && l[0] <= 'z') l[0] -= 32; text(U, l, x, y + 16, ICON, 42, 0xFFFFFF, CENTER | BOLD); return; }
-    fz_context *ctx = a->ui.ctx; fz_buffer *b = NULL; fz_display_list *l = NULL; fz_device *dev = NULL; float w, h; fz_var(b); fz_var(l); fz_var(dev);
-    fz_try(ctx) {
-        b = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)t->glyph, strlen(t->glyph) + 1); b->len--; l = fz_new_display_list_from_svg(ctx, b, NULL, NULL, &w, &h);
-        float s = 56 / w; dev = fz_new_draw_device(ctx, fz_make_matrix(s, 0, 0, s, x + (ICON - 56) / 2.f, y + (ICON - 56) / 2.f), a->ui.pix); fz_run_display_list(ctx, l, dev, fz_identity, fz_infinite_rect, NULL); fz_close_device(ctx, dev);
-    }
-    fz_always(ctx) { fz_drop_device(ctx, dev); fz_drop_display_list(ctx, l); fz_drop_buffer(ctx, b); }
-    fz_catch(ctx) fz_report_error(ctx);
+    glyph(U, t->glyph, x + (ICON - 56) / 2.f, y + (ICON - 56) / 2.f, 56);
 }
 
 /* ---------- screens ---------- */

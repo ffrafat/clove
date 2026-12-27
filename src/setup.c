@@ -2,6 +2,7 @@
    Host.state the start-up partition; the running program's path comes in $CLOVE_SELF. */
 #include "app.h"
 #include "install.h"
+#include "power.h"
 #include "ui.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +47,7 @@ static void draw(App *a) {
         else { lines(a, a->error, 195, 19, T.dim); snprintf(b, sizeof b, a->step ? "Stopped at: %s. The console still starts." : "Nothing was changed.", install_name(a->removing, a->step)); text(U, b, 30, 330, W - 60, 17, T.dim, CENTER); }
         text(U, ok ? "A turns it off now \xC2\xB7 B closes" : "B closes", 30, 400, W - 60, 20, T.accent, CENTER);
     }
-    a->host.present(a->ui.pix->samples, a->ui.pix->stride);
+    power_locked = a->screen == S_WORK; a->host.present(a->ui.pix->samples, a->ui.pix->stride);
 }
 static fz_font *load_font(fz_context *ctx, const char *name, int bold, int italic, int exact) { (void)italic; (void)exact; return ui_font(ctx, name, bold); }
 App *app_new(const Host *host) {

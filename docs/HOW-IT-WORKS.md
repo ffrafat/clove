@@ -9,7 +9,7 @@ One program, `clove`, is the home screen, the reader, the music player and the i
 | `CFW/clove/` | New: the program and its start script |
 | `Roms/APPS/Clove.sh`, `Reader.sh`, `Music.sh`, `RetroArch.sh` | New: one per icon |
 | `Books`, `Music`, `Roms/APPS/reader`, `Roms/APPS/music` | New folders, for your files and saved positions |
-| `CFW/start` | A few lines added, so that Clove's home screen comes first |
+| `CFW/start` | A few lines added, so that Clove's home screen comes first and the power menu can restart the console |
 | `CFW/skin/settings.json`, `CFW/lang/*.json` | The label "RetroArch" on the menu's fourth button becomes "Home" |
 | `CFW/skin/ic-retroarch-*.png` | A house painted on that button |
 | `ramdisk.img`, `*_charger_frame.bmp.gz`, `battery_low.bmp.gz` (first partition) | Only with "New charging pictures": other battery pictures |

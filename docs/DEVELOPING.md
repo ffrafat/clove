@@ -23,6 +23,7 @@ The first run downloads MuPDF 1.28.7 (69 MB, checked by SHA-256), applies `tools
 | `src/ui.c` | Themes, drawing, text, small saved files |
 | `src/home.c`, `src/reader.c`, `src/music.c`, `src/setup.c` | The four apps |
 | `src/install.c` | The installer's work |
+| `src/power.c` | The power menu, which lies over any app |
 | `src/engine.c`, `src/decode.c`, `src/sound.c` | Playback, music files, the sound chip |
 | `tools/charging.py` | Draws `assets/charging` |
 
@@ -35,7 +36,7 @@ test/engine-test.sh                                          # music against ffm
 test/install-test.py GARLIC                                  # the installer on copies of a plain GarlicOS card
 ```
 
-`GARLIC` is the unpacked "CopyPasteOnTopOfStock" download from GarlicOS's developer. It is not in this repo and must never be. The installer test covers installing, repeating, removing (every GarlicOS file must come back unchanged), stopping after each step, a card that refuses a write, a damaged download, another GarlicOS version and a clash with another app. It also runs the changed `CFW/start` through nine situations (`test/test_startup.py`).
+`GARLIC` is the unpacked "CopyPasteOnTopOfStock" download from GarlicOS's developer. It is not in this repo and must never be. The installer test covers installing, repeating, removing (every GarlicOS file must come back unchanged), stopping after each step, a card that refuses a write, a damaged download, another GarlicOS version and a clash with another app. It also runs the changed `CFW/start` through eleven situations (`test/test_startup.py`).
 
 ## Test on the console
 

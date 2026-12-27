@@ -14,6 +14,7 @@ int has_ext(const char *name, const char *ext);
 void fill(Ui *u, int x, int y, int w, int h, int rgb);
 void round_fill(Ui *u, float x, float y, float w, float h, float r, int rgb);
 void text(Ui *u, const char *s, int x, int y, int w, int size, int rgb, int align);
+void glyph(Ui *u, const char *svg, float x, float y, float size);       /* a small SVG picture */
 float inside(float x, float y, float w, float h, float r);              /* how much of a pixel is in a rounded box, 0..1 */
 void blend(uint8_t *d, int r, int g, int b, float k);
 int dither(float v, int x, int y, int bits);

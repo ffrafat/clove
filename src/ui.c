@@ -80,6 +80,15 @@ found:
         for (int i = 0; i < w && x + i < W; i++, d += 3) if (m[i] < 255) for (int k = 0; k < 3; k++) d[k] = (uint8_t)(c[k] + (d[k] - c[k]) * m[i] / 255);
     }
 }
+void glyph(Ui *u, const char *svg, float x, float y, float size) {
+    fz_context *ctx = u->ctx; fz_buffer *b = NULL; fz_display_list *l = NULL; fz_device *dev = NULL; float w, h; fz_var(b); fz_var(l); fz_var(dev);
+    fz_try(ctx) {
+        b = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)svg, strlen(svg) + 1); b->len--; l = fz_new_display_list_from_svg(ctx, b, NULL, NULL, &w, &h);
+        dev = fz_new_draw_device(ctx, fz_make_matrix(size / w, 0, 0, size / w, x, y), u->pix); fz_run_display_list(ctx, l, dev, fz_identity, fz_infinite_rect, NULL); fz_close_device(ctx, dev);
+    }
+    fz_always(ctx) { fz_drop_device(ctx, dev); fz_drop_display_list(ctx, l); fz_drop_buffer(ctx, b); }
+    fz_catch(ctx) fz_report_error(ctx);
+}
 /* How much of a pixel lies inside a rounded box, 0..1. Used for tiles, covers and the highlight ring. */
 float inside(float x, float y, float w, float h, float r) {
     float dx = fz_max(fz_max(r - x, x - (w - r)), 0), dy = fz_max(fz_max(r - y, y - (h - r)), 0); float edge = fz_min(fz_min(x, w - x), fz_min(y, h - y));
