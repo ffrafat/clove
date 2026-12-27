@@ -13,6 +13,10 @@ The first run downloads MuPDF 1.28.7 (69 MB, checked by SHA-256), applies `tools
 - `build/clove`: the program for the console, static ARM
 - `build/clove-preview`: the same apps for your computer, with memory checks, run by scripted key presses
 
+## The design
+
+How screens look and behave is in [DESIGN.md](../DESIGN.md). Read it before changing or adding a screen.
+
 ## The code
 
 | File | What it is |
